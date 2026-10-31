@@ -1,98 +1,113 @@
 # Plan — k2-RFID-Case
 
-**Status: DRAFT — NOT APPROVED. Execution is forbidden until Bradley approves (PROJECT_BOOTSTRAP Step 3/5).**
-Blocked on the open questions in `intent.md` (RFID module, power source). Those decide the
-foot/head geometry, so the parameters below cover the board enclosure only.
+**Status: DRAFT rev 2 (2026-10-30) — NOT APPROVED. Execution is forbidden until Bradley approves (PROJECT_BOOTSTRAP Step 3/5).**
 
-Strategy: **rebuild, don't retrofit.** `ExternalCase.FCStd` (Feb 2026) has 48 audit issues:
-unbound literals, three face-attached sketches, and a Spreadsheet instead of a VarSet.
-Rebinding it in place would still leave the face-attachment topology. The plan is to build a
-new `RFIDCase.FCStd` that follows the standards from the first feature, using ExternalCase
-as a visual and dimensional reference only. ExternalCase is kept, not edited.
+Rev 2: the hardware changed after the Feb 2026 CAD was made. The prototype (`~/Projects/k2-rfid-cyd`)
+runs on a **Makerfabs MaTouch ESP32-S3 4.3" V3.1**; the Waveshare board modelled in every legacy
+FCStd was retired on 2026-03-10. The enclosure houses **three modules**: display/MCU board,
+PN532 RFID card, and a sound chip + speaker.
 
-Board reference numbers below were **measured from the STEP bounding box** in
-`K2-RFID-Case.FCStd` (A2plus assembly) on 2026-10-30. Check them with calipers before the first print.
+**Blocked on measurements** (intent.md open questions 1–3): MaTouch PCB outline, hole pattern and
+component heights; PN532 module dimensions; sound module + speaker dimensions. Every `MEASURE` row
+below must be filled before modelling starts.
+
+Strategy: **rebuild.** Every legacy model (A2plus assembly, `K2-RFID-Case-v0.0`, `ExternalCase`) is
+built around the wrong board, and ExternalCase also has 48 audit issues and face-attached sketches.
+Build a new `RFIDCase.FCStd` that follows the standards from the first feature. Legacy files are kept
+only as form-factor reference.
 
 ## PARAMETERS
 
 All in `Params.FCStd` → `VarSet`, referenced as `<<Params>>#VarSet.Name`.
+Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **MEASURE** = calipers needed.
 
-| Name | Type | Default | Group | Meaning |
+| Name | Type | Default | Group | Source / meaning |
 |---|---|---|---|---|
-| BoardLength | Length | 106.1 mm | Board | PCB+LCD envelope, X (STEP bbox) |
-| BoardWidth | Length | 68.3 mm | Board | PCB+LCD envelope, Y (STEP bbox) |
-| BoardStackHeight | Length | 16.9 mm | Board | PCB bottom to glass top (STEP bbox) |
-| BoardHoleSpanX | Length | 98.0 mm | Board | M3 hole centers, X (from standoff placements) |
-| BoardHoleSpanY | Length | 60.0 mm | Board | M3 hole centers, Y |
-| StandoffHeight | Length | 8.0 mm | Mounting | Hex standoff body length |
-| StandoffAcrossFlats | Length | 5.5 mm | Mounting | M3 hex standoff AF |
-| WallThick | Length | 2.4 mm | Shell | Shell side wall (CAD_STANDARDS 2–3 mm) |
-| FloorThick | Length | 2.4 mm | Shell | Bottom tray floor |
-| TopThickness | Length | 11.0 mm | Shell | Top shell pad (migrated from ExternalCase spreadsheet; re-derive) |
-| BezelLip | Length | 2.0 mm | Shell | Bezel overlap past the active display area |
-| CornerRadius | Length | 6.0 mm | Shell | Plan-view outer corner radius |
-| EdgeFillet | Length | 1.0 mm | Shell | Outer edge fillet |
-| ScreenActiveW | Length | TBD | Screen | Active-area width (measure) |
-| ScreenActiveH | Length | TBD | Screen | Active-area height (measure) |
-| BoardPocketClearance | Length | 0.3 mm | Clearance | PCB/LCD to inner wall, per side |
-| ScreenOpeningClearance | Length | 0.2 mm | Clearance | Glass edge to bezel opening, per side |
-| ShellLipClearance | Length | 0.25 mm | Clearance | Top/bottom shell lip-in-groove fit |
-| BoltHoleClearance | Length | 0.3 mm | Clearance | M3 screw through-hole, on diameter |
-| PortCutoutClearance | Length | 0.5 mm | Clearance | USB-C plug overmold to cutout, per side |
-| ShellLipHeight | Length | 2.0 mm | Shell | Alignment lip height |
-| ShellLipWidth | Length | 1.2 mm | Shell | Alignment lip width |
-| GripWidth | Length | TBD | Grip | Narrow grip section width (after intent Q1/Q2) |
-| FootLength / FootWidth / FootHeight | Length | TBD | Foot | RFID/battery head (after intent Q1/Q2) |
+| LcdModuleW | Length | 105.50 mm | Board | spec: LCD module outline W |
+| LcdModuleH | Length | 67.20 mm | Board | spec: LCD module outline H |
+| LcdModuleT | Length | 3.0 mm | Board | spec: LCD module thickness |
+| ScreenActiveW | Length | 95.04 mm | Screen | spec: active area W |
+| ScreenActiveH | Length | 53.86 mm | Screen | spec: active area H |
+| ScreenActiveOffsetX / Y | Length | MEASURE | Screen | active-area centre vs module centre |
+| PcbLength / PcbWidth | Length | MEASURE | Board | MaTouch PCB outline |
+| PcbStackHeight | Length | MEASURE | Board | PCB bottom (incl. back components) to glass top |
+| PcbHoleSpanX / Y | Length | MEASURE | Board | M3 mounting-hole centres |
+| UsbUartPosX / UsbNativePosX | Length | MEASURE | Ports | USB-C centres along the board edge |
+| SdSlotPosX | Length | MEASURE | Ports | microSD slot centre |
+| ButtonPosX | Length | MEASURE | Ports | Flash/Reset button centres |
+| StandoffHeight | Length | 8.0 mm | Mounting | M3 hex standoff body (prototype uses M3 × 8 male-female) |
+| Pn532BoardL / W / T | Length | MEASURE | RFID | PN532 module outline (Elechouse V3 ≈ 42.7 × 40.4; verify) |
+| Pn532HoleSpanX / Y | Length | MEASURE | RFID | PN532 mounting holes |
+| AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
+| SoundBoardL / W / T | Length | MEASURE | Sound | sound-chip module outline |
+| SpeakerDia / SpeakerDepth | Length | MEASURE | Sound | speaker body |
+| GrilleSlotW / GrilleSlotPitch / GrilleSlotCount | Length/Integer | 1.5 mm / 3.0 mm / 6 | Sound | speaker grille |
+| WallThick | Length | 2.4 mm | Shell | side wall (CAD_STANDARDS 2–3 mm) |
+| FloorThick | Length | 2.4 mm | Shell | bottom tray floor |
+| TopThickness | Length | 11.0 mm | Shell | top shell pad (migrated from ExternalCase spreadsheet; re-derive) |
+| BezelLip | Length | 2.0 mm | Shell | bezel overlap past the active area |
+| CornerRadius | Length | 6.0 mm | Shell | plan-view outer corner radius |
+| EdgeFillet | Length | 1.0 mm | Shell | outer edge fillet |
+| ShellLipHeight / ShellLipWidth | Length | 2.0 / 1.2 mm | Shell | top/bottom alignment lip |
+| GripWidth / GripLength | Length | TBD | Grip | after the antenna placement decision |
+| FootLength / FootWidth / FootHeight | Length | TBD | Foot | sized to the PN532 (and speaker?) |
+| BoardPocketClearance | Length | 0.3 mm | Clearance | MaTouch PCB/LCD ↔ tray inner wall, per side |
+| ScreenOpeningClearance | Length | 0.2 mm | Clearance | LCD glass ↔ bezel opening, per side |
+| ShellLipClearance | Length | 0.25 mm | Clearance | bezel lip ↔ tray groove |
+| BoltHoleClearance | Length | 0.3 mm | Clearance | M3 screw ↔ boss hole, on diameter |
+| PortCutoutClearance | Length | 0.5 mm | Clearance | USB-C plug overmold ↔ cutout, per side |
+| SdCutoutClearance | Length | 0.5 mm | Clearance | microSD card ↔ slot cutout |
+| Pn532PocketClearance | Length | 0.3 mm | Clearance | PN532 board ↔ its pocket |
+| SoundBoardPocketClearance | Length | 0.3 mm | Clearance | sound module ↔ its pocket |
+| SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker body ↔ its ring (press fit) |
 
-One clearance Param per mating interface. None of them is reused across interfaces (global rule 4).
+One clearance Param per mating interface. None is reused (global rule 4).
 
 ## FEATURE TREE
 
-`RFIDCase.FCStd`, one Body per printed part. Every sketch is attached to a datum plane.
+`RFIDCase.FCStd`, one Body per printed part. Every sketch is attached to a datum plane. Everything is centred on (0,0,0).
 
 **Body `BottomTray`**
 1. Datum `TrayFloorPlane` = XY (offset 0)
-2. Sketch `TrayOutline` on `TrayFloorPlane`: rounded rectangle = board envelope + 2×(BoardPocketClearance + WallThick)
-3. Pad `TrayShell` = FloorThick + StandoffHeight + BoardStackHeight − TopThickness (derived expression)
-4. Datum `TrayFloorTopPlane` offset FloorThick
-5. Sketch `BoardPocket` on `TrayFloorTopPlane` → Pocket (inner cavity)
-6. Sketch `StandoffBosses` (4 points, BoardHoleSpanX/Y, symmetric about origin) → Pad bosses
-7. Hole `StandoffHoles` from the boss sketch points (Diameter = 3 + BoltHoleClearance)
-8. Sketch `UsbCutout` on a side datum plane → Pocket
-9. Datum `TrayLipPlane` at tray top → Sketch `LipGroove` → Pocket (groove ShellLipHeight + ShellLipClearance)
+2. Sketch `TrayOutline`: bezel section (PCB + 2×(BoardPocketClearance+WallThick)) → grip → foot, one closed profile
+3. Pad `TrayShell` (derived height: FloorThick + StandoffHeight + PcbStackHeight − TopThickness)
+4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
+5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
+6. Foot: Sketch `Pn532Seat` → bosses/ribs holding the PN532 with its antenna AntennaWallThick from the outer face
+7. Sketch `SoundSeat` → bosses for the sound module; `SpeakerRing` + `Grille` (slots patterned with `linear_pattern`)
+8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
+9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket
 10. Fillets: EdgeFillet
 
 **Body `TopBezel`**
 1. Datum `BezelBasePlane` at tray top
-2. Sketch `BezelOutline` (same outline Params as TrayOutline) → Pad TopThickness
-3. Datum `BezelFacePlane` → Sketch `ScreenOpening` (ScreenActive + 2×BezelLip + ScreenOpeningClearance) → Pocket ThroughAll
-4. Sketch `Lip` on `BezelBasePlane` → Pad ShellLipHeight
-5. Screw bosses/holes aligned to the tray bosses
+2. Sketch `BezelOutline` (same outline Params) → Pad TopThickness
+3. Datum `BezelFacePlane` → Sketch `ScreenOpening` (Active + 2×BezelLip + ScreenOpeningClearance, offset by ScreenActiveOffsetX/Y) → Pocket ThroughAll
+4. Sketch `Lip` → Pad ShellLipHeight
+5. Screw bosses/holes aligned to the tray
 6. Fillets: EdgeFillet
 
-**Grip and foot sections:** added after the intent questions are answered. Plan revision 2.
-
-Everything is centred on (0,0,0) (CAD_STANDARDS print-bed centring).
+Speaker and PN532 placement (foot vs. behind the board) is decided by intent Q2/Q3 and may move features between Bodies.
 
 ## CONSTRAINT STRATEGY
 
-* Each delivered as a `macros/K2R-NN-*.FCMacro`, idempotent (wipe + re-add constraints).
-* Outlines use **Symmetric** about the sketch origin. No absolute positions, so changing a Param
-  re-centres instead of shifting.
-* Every dimensional constraint is bound via `setExpression` to `<<Params>>#VarSet.*`. Signed
-  offsets use `DistanceX`/`DistanceY` (not unsigned `Distance`).
+* Each step delivered as a `macros/K2R-NN-*.FCMacro`, idempotent (wipe + re-add constraints).
+* Outlines use **Symmetric** about the sketch origin. Port and button positions use signed
+  `DistanceX`/`DistanceY` from the board centre, not unsigned `Distance`.
+* Every dimensional constraint is bound via `setExpression` to `<<Params>>#VarSet.*`.
 * Every Pad/Pocket/Hole/Fillet numeric property is bound. Pockets that cut through use `ThroughAll`.
-* No external geometry, no face-attached sketches. Sketch AttachmentOffset/Placement offsets are bound to Params.
+* No external geometry, no face-attached sketches. Sketch AttachmentOffsets are bound to Params.
 * Every sketch fully constrained (DOF 0).
 
 ## VALIDATION
 
 1. `python3 scripts/audit_parametric.py` is clean for `RFIDCase.FCStd` and `Params.FCStd`, with the `TEST ENVIRONMENT VERIFIED` banner.
 2. In FreeCAD via MCP, starting with `require_laptop(need_freecad=True)`: `validate_document` clean, each Body is one solid, `Shape.isValid()`.
-3. Flex test: change BoardLength +5 mm and BoardPocketClearance +0.2 mm, recompute, and confirm the
-   cavity and outline move by the right amount (measure the BoundBox). A binding is not proof
-   that a Param drives the geometry.
-4. Fit check against the board STEP: `distToShape` between the board and the tray at least
-   BoardPocketClearance; holes coaxial with the standoffs.
+3. Flex test: change PcbLength +5 mm and BoardPocketClearance +0.2 mm, recompute, and confirm the
+   cavity and outline move by the right amount (BoundBox). A binding is not proof that a Param drives the geometry.
+4. Fit check: simple placeholder boxes for all three modules (from the measured Params), `distToShape`
+   ≥ each clearance; port cutouts line up with the connector positions.
 5. Bounding box ≤ K2 Plus bed; no overhang > 45° in print orientation.
-6. Test print in PLA, then fill the CLAUDE.md print profile from the actual print.
+6. Functional print test (PLA): board seats; USB-C plugs in; the PN532 reads a real CFS spool
+   **through the wall**; the speaker is audible through the grille.
+7. Fill the CLAUDE.md print profile from the actual print.

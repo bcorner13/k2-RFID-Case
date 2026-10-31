@@ -1,7 +1,11 @@
 # k2-RFID-Case
 
-Parametric handheld enclosure for a Waveshare **ESP32-S3-Touch-LCD-4.3**, intended as an
-RFID tag tool for the Creality K2 filament system. Designed in FreeCAD 1.1.
+Parametric handheld enclosure for the **K2 RFID Tag Programmer**: a Makerfabs MaTouch
+ESP32-S3 4.3" V3.1 touchscreen, a PN532 RFID card and a sound module, used to read and write
+Creality K2 Plus CFS spool tags. Designed in FreeCAD 1.1. Firmware lives in a separate repo (`k2-rfid-cyd`).
+
+> The Feb 2026 FCStds model the earlier **Waveshare** ESP32-S3-Touch-LCD-4.3 board, which was
+> retired in March 2026. They are kept for history and form-factor reference only.
 
 **Status:** bootstrapped to the Commercial License standard on 2026-10-30. The design plan
 (`plan.md`) is awaiting approval. The files at the root are Feb 2026 reference work, not the

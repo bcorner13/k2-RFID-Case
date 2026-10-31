@@ -1,6 +1,8 @@
 # Project rules — k2-RFID-Case
 
-This project predates the standards. Everything modelled in Feb 2026 is literal-valued: `ExternalCase.FCStd` alone has 48 audit violations, uses a Spreadsheet instead of a VarSet, and attaches three sketches to feature faces. **Do not "fix" the legacy files incrementally.** The approved path (plan.md, once approved) is a clean rebuild in a new FCStd. Legacy files are reference-only until then.
+**The hardware changed after the CAD was made.** Every Feb 2026 FCStd models the *Waveshare* ESP32-S3-Touch-LCD-4.3, which was retired on 2026-03-10. The working prototype (`~/Projects/k2-rfid-cyd`) uses a **Makerfabs MaTouch ESP32-S3 4.3" V3.1** plus a PN532 RFID card and a sound chip. Never take board dimensions from the legacy files or `cad_files/esp32-s3-touch-lcd-4_3.stp`.
+
+The legacy files also predate the standards. Everything modelled in Feb 2026 is literal-valued: `ExternalCase.FCStd` alone has 48 audit violations, uses a Spreadsheet instead of a VarSet, and attaches three sketches to feature faces. **Do not "fix" the legacy files incrementally.** The approved path (plan.md, once approved) is a clean rebuild in a new FCStd. Legacy files are reference-only until then.
 
 > Bootstrapped to the Commercial License standard on 2026-10-30 from a loose folder of Feb 2026 files. plan.md is a **draft awaiting approval**; intent.md is a **Claude-written draft awaiting Bradley's confirmation**.
 
@@ -15,18 +17,26 @@ This project predates the standards. Everything modelled in Feb 2026 is literal-
 3. **Attach sketches to datum planes, not feature faces.** No DAG incident has been observed yet, but the risk is live. The audit flags `ExternalCase`: `ScreenCutout`/Sketch002 and `ScreenPath`/Sketch005 → `Top.Face13` (internal name Pad001), `Label`/Sketch008 → `Pocket.Face5`; plus `Hex-Standoff-M3-8mm`: `Female`/Sketch002 → `Pad001.Face5`. Don't add more; the rebuild uses datums only.
 
 4. **Clearance concepts stay decoupled.** Planned (plan.md; none exist in a VarSet yet):
-   - `BoardPocketClearance`: ESP32-S3 PCB/LCD edge ↔ bottom-tray inner wall
+   - `BoardPocketClearance`: MaTouch PCB/LCD edge ↔ bottom-tray inner wall
    - `ScreenOpeningClearance`: LCD glass edge ↔ top-bezel opening
    - `ShellLipClearance`: top-bezel lip ↔ bottom-tray groove
    - `BoltHoleClearance`: M3 screw ↔ boss through-hole
    - `PortCutoutClearance`: USB-C plug overmold ↔ side cutout
+   - `SdCutoutClearance`: microSD card ↔ slot cutout
+   - `Pn532PocketClearance`: PN532 RFID card ↔ its pocket
+   - `SoundBoardPocketClearance`: sound module ↔ its pocket
+   - `SpeakerPocketClearance`: speaker body ↔ its ring
 
 ---
 
 ## Assembly architecture
 
-- **Electronics:** Waveshare **ESP32-S3-Touch-LCD-4.3**. Vendor STEP is in `cad_files/esp32-s3-touch-lcd-4_3.stp`; it's imported into `K2-RFID-Case-v0.0.FCStd` as `ESP32-S3-TOUCH-LCD-4_3_ASM` (5,758 objects, mostly imported App::Parts). Envelope measured from the STEP bbox: **106.1 × 68.3 × 16.9 mm**.
-- **Mounting:** the board sits **on 4× M3 × 8 mm male-female hex standoffs** at its corner holes, ≈ **98.0 × 60.0 mm** hole span (from the standoff placements in the A2plus assembly).
+**Three modules to house** (Bradley, 2026-10-30), wired as in the prototype `~/Projects/k2-rfid-cyd`, which is the source of truth for hardware (its CLAUDE.md / `include/board_pins.h`):
+
+- **Display/MCU:** Makerfabs **MaTouch ESP32-S3 Parallel TFT 4.3" V3.1** (SKU E32S3RGB43). LCD module QT4300H40R10-V03: **105.50 × 67.20 × 3.0 mm**, active area **95.04 × 53.86 mm** (panel spec, `docs/MakerFabs/QT4300H40R10-V03-Spec.pdf` in the prototype repo). **PCB outline, hole pattern and component heights are unknown.** No drawing or STEP exists in either repo, so they must be measured. Edge features to expose: 2× USB-C (UART = flash/power, native USB), microSD, Flash + Reset buttons. Power is USB 5 V only; there's no charger on board.
+- **RFID card:** PN532 module, connected to the board's Mabee I2C port by a Grove HY2.0-4P cable (DIP S1=ON, S2=OFF). Reads MIFARE Classic 1K CFS tags, so the antenna must sit behind a thin wall (`AntennaWallThick`). Module size unconfirmed.
+- **Sound chip:** separate audio module + speaker. Part unconfirmed; firmware cites an I2S amp such as a MAX98357A on the Mabee GPIO port (GPIO19/20/2). Needs a grille.
+- **Mounting:** the prototype uses M3 × 8 mm male-female hex standoffs (same part as `Hex-Standoff-M3-8mm`). The hole pattern must be re-measured for the MaTouch. The ≈98 × 60 mm span in the A2plus assembly is the **Waveshare** board's.
 - **Enclosure (per reference renders `images/*.PNG`):** handheld, screen facing up. A **bottom tray** holds the standoffs and board; a **top bezel** closes over it, exposes the display, and is screwed down (two visible screw bosses at the top end in the renders). The body narrows into a **grip**, then widens into a **foot/head** at the bottom (presumed RFID antenna / battery, still undecided, see intent.md open questions).
 - **Legacy ExternalCase layout:** `Body` = 106 × 68 × 22 tray shell (Pad + Thickness), sized to the board. `Top001` = top piece with a screen cutout (SubtractivePipe `ScreenFrame`), a label pocket and fillets. **Top001's BoundBox spans Y −204 … 64**, much larger than the board, so there's probably stray or extended geometry (`TopPlane` length 250 mm). Not yet investigated.
 
@@ -37,9 +47,9 @@ This project predates the standards. Everything modelled in Feb 2026 is literal-
 | File | Role | Depends on | Status |
 |---|---|---|---|
 | `Params.FCStd` | VarSet: all parametric variables | — | ❌ **Not created yet.** Run `macros/K2R-00-bootstrap_params.FCMacro` |
-| `K2-RFID-Case.FCStd` | **A2plus** assembly: 4 standoffs + board | `./Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `./K2-RFID-Case-v0.0.FCStd` (relative `sourceFile` paths) | ✅ audit OK (no sketches); reference only |
-| `K2-RFID-Case-v0.0.FCStd` | Imported vendor STEP of the board | — | ✅ audit OK; reference only |
-| `ExternalCase.FCStd` | Legacy enclosure attempt (Feb 2026) | own Spreadsheet | ⚠️ 48 audit issues + 3 DAG risks; reference only |
+| `K2-RFID-Case.FCStd` | **A2plus** assembly: 4 standoffs + **retired Waveshare** board | `./Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `./K2-RFID-Case-v0.0.FCStd` (relative `sourceFile` paths) | ❌ **superseded hardware** (audit OK); history only |
+| `K2-RFID-Case-v0.0.FCStd` | Imported STEP of the **retired Waveshare** board | — | ❌ **superseded hardware** (audit OK); history only |
+| `ExternalCase.FCStd` | Legacy enclosure attempt (Feb 2026), sized to the Waveshare board | own Spreadsheet | ❌ superseded hardware + 48 audit issues + 3 DAG risks; form-factor reference only |
 | `Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd` | Standoff part used by the assembly | — | ⚠️ 8 issues; vendor-style part, reference only |
 | `Hex-Standoff-M3-15mm-Male-Female.fcstd` | Alternate standoff (unused by assembly) | — | ⚠️ 12 issues; reference only |
 | `cube_test.FCStd` / `.3mf` | **Unrelated**: a "byLisaC / UniqueCreations" vase test. A copy also lives in `SupportGenerator/test_1/` | — | ⚠️ 25 issues; **not committed**, pending Bradley's decision to remove |
@@ -53,7 +63,7 @@ This project predates the standards. Everything modelled in Feb 2026 is literal-
 
 ## Params variables (summary)
 
-`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md lists ~25 planned variables in groups **Board** (BoardLength/Width/StackHeight, BoardHoleSpanX/Y), **Mounting** (StandoffHeight, StandoffAcrossFlats), **Shell** (WallThick, FloorThick, TopThickness, BezelLip, CornerRadius, EdgeFillet, ShellLipHeight/Width), **Screen** (ScreenActiveW/H), **Clearance** (5 per-interface Params above), **Grip/Foot** (TBD). They get added by later `K2R-NN` macros once plan.md is approved.
+`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; Pcb* MEASURE), **Screen** (ScreenActiveW/H from spec), **Ports** (USB/SD/button positions, MEASURE), **Mounting**, **RFID** (Pn532*, AntennaWallThick), **Sound** (SoundBoard*, Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Clearance** (9 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
 
 ---
 
@@ -104,7 +114,8 @@ No project-scoped memories yet. The bootstrap state is tracked in the user-level
 - Macros use the prefix **`K2R-NN-`** and are symlinked into `~/Library/Application Support/FreeCAD/v1-1/Macro/`.
 - The legacy assembly uses the **A2plus** addon (`a2p_Version` props). New assembly work should use the built-in Assembly workbench; don't extend the A2plus doc.
 - Live FreeCAD is **1.1.4** (MCP_TOOLS_REFERENCE.md says 1.1.3 for its known-issue notes; those were not re-tested on 1.1.4).
-- `cad_files/` holds downloaded non-FreeCAD reference geometry (board STEP, standoff STEP).
+- `cad_files/` holds downloaded non-FreeCAD reference geometry. `esp32-s3-touch-lcd-4_3.stp` is the **retired Waveshare** board, kept only for history. Don't design against it.
+- **Firmware/hardware source of truth:** `~/Projects/k2-rfid-cyd` (separate repo; PlatformIO). If the board, peripherals or wiring change there, update the Assembly architecture section and plan.md Params here.
 
 ---
 
