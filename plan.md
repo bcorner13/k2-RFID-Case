@@ -46,6 +46,8 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | PcbHoleSpanX | Length | 56.15 mm | Board | brd: M1–M4 hole centres, symmetric about the board centre |
 | PcbHoleSpanY | Length | 94.50 mm | Board | brd: M1–M4 |
 | PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; M3 also passes) |
+| BoardEnvelopeW / BoardEnvelopeL / BoardEnvelopeT | Length | 68 / 105 / 14 mm | Board | **calipers (Bradley)**: assembled MaTouch unit (LCD + PCB + black back plate with brass inserts, photo `~/Downloads/IMG_0832.jpeg`). W along X, L along Y. Distinct from PcbWidth/PcbLength (bare PCB, .brd) |
+| BoardEnvelopeCornerRadius | Length | 3.0 mm | Board | **calipers (Bradley)**: plan-view corner radius of the assembled unit |
 | UsbUartPosY / UsbNativePosY | Length | +4.62 / +16.29 mm | Ports | brd: USB-C centres on the **+X long edge**, from board centre |
 | BtnResetPosY / BtnBootPosY | Length | −4.69 / −11.78 mm | Ports | brd: TS24CA side buttons, +X edge |
 | BatConnPosY / SpkConnPosY | Length | +28.30 / +37.39 mm | Ports | brd: JST-2P 2.0 (battery) and 1.25 mm 2P (speaker), +X edge, internal only |
@@ -148,6 +150,16 @@ The source file breaks hard rules 1 and 3, so the copy is repaired as follows:
    The new document is saved once (empty) before binding, because FreeCAD refuses `<<Params>>` links from a
    never-saved document; the finished model is saved after review.
 3. Result: one solid, 42.7 × 40.4 × 4, centred on X/Y, Z 0…4.
+
+**`MaTouchBoard.FCStd`** (Bradley 2026-10-31): filler for the assembled MaTouch display board.
+1. `K2R-05-board_params.FCMacro` adds BoardEnvelopeW/L/T, BoardEnvelopeCornerRadius, PcbHoleSpanX/Y, PcbHoleDrill
+   (saves Params). Hole positions use the .brd values (5.5 mm inset), by Bradley's choice. His caliper reading
+   was 5 mm.
+2. `K2R-06-board_component.FCMacro`: Body `MaTouchBoard`; Sketch `BoardOutline` on XY_Plane = rounded rectangle
+   (BoardEnvelopeW × BoardEnvelopeL, R BoardEnvelopeCornerRadius, sketch arcs) + 4 circles Ø PcbHoleDrill at
+   (±PcbHoleSpanX/2, ±PcbHoleSpanY/2) → Pad `Slab` BoardEnvelopeT (+Z), so the holes go through.
+   Connector notches/stubs are not modelled.
+3. Result: one solid, 68 × 105 × 14, centred on X/Y, Z 0…14, 4 through-holes.
 
 **Battery** result: one solid, a rough filler to build the case around (not a technical drawing). Cell 34 × 44 × 10, shelf to
    Y −28, wire + plug out the −X side to X −63 (46 mm past the cell's side) with the defaults.

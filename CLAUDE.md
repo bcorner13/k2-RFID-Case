@@ -51,6 +51,7 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 | File | Role | Depends on | Status |
 |---|---|---|---|
 | `Params.FCStd` | VarSet: all parametric variables | — | ✅ created 2026-10-31 (K2R-00 + K2R-01: TopThickness + Battery group); audit OK |
+| `MaTouchBoard.FCStd` | Rough filler: assembled MaTouch unit (LCD + PCB + back plate) as a 68 × 105 × 14 slab, R3 corners, 4 × Ø3.2 through-holes on the .brd 56.15 × 94.50 pattern. No connector notches | `<<Params>>#VarSet.BoardEnvelope*`, `PcbHole*` | ✅ built by K2R-06. Envelope from Bradley's calipers; holes from the .brd (his caliper inset read 5 mm vs the .brd's 5.5) |
 | `Pn532.FCStd` | Rough filler: Elechouse PN532 NFC Module V3 as a plain 42.7 × 40.4 × 4 slab, R5 corners (sketch arcs). No holes, no connector | `<<Params>>#VarSet.Pn532*` | ✅ built by K2R-04. Outline/thickness from `PN532_-Manual_V3.pdf` p.2; corner radius and 5 mm hole inset are Bradley's presumptions |
 | `PN532_-Manual_V3.pdf` | Elechouse PN532 V3 user guide: outline dims only (no hole/radius dims) | — | reference |
 | `Battery.FCStd` | Rough filler component: LiPo cell + "electronics shelf" (encloses PCB + wiring) + wire/JST plug out the −X side. Not printed; the case is built around it | `<<Params>>#VarSet.Battery*`, `BatConn*` | ✅ audit OK. Built by K2R-02 from a Save-As copy of `~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd` (original untouched). Plug size + wire Ø are placeholders |
