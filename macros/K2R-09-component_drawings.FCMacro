@@ -1,28 +1,35 @@
 # K2R-09-component_drawings.FCMacro
 #
-# Builds a TechDraw page ("Drawing") inside each component FCStd and exports it to
-# k2-RFID-Case/drawings/<Component>.pdf.
-#   Battery.FCStd      -> drawings/Battery.pdf
-#   Pn532.FCStd        -> drawings/Pn532.pdf
-#   MaTouchBoard.FCStd -> drawings/MaTouchBoard.pdf
+# Builds/updates a TechDraw page ("Drawing") inside each component FCStd:
+#   Battery.FCStd (K2R-DWG-01), Pn532.FCStd (K2R-DWG-02), MaTouchBoard.FCStd (K2R-DWG-03)
 #
 # Each page: ISO 5457 minimal A4 landscape template, third-angle projection group (Front / Top /
-# Right) of the Body, the main dimensions, and a notes block listing every driving Param with its
-# source (calipers / manual / .brd / PLACEHOLDER).
+# Right) of the Body, the main dimensions, and a compact notes block listing every driving Param
+# with its source tag ([calipers] / [manual] / [.brd] / [presumed] / [estimate] / [PLACEHOLDER]).
 #
-# Every dimension's measured value is checked against its Param. A mismatch or a missing vertex
-# is reported in the console and in the macro's result, never silently drawn.
+# LAYOUT (rev 2, 2026-10-31: rev 1 let views run off the frame). Measured on the rendered page:
+#   - DrawProjGroup X/Y = centre of the Front view, in page mm (origin bottom-left).
+#   - Dimension X/Y = label offset from its view's centre, in page mm (NOT scaled).
+#   - Annotation X/Y = centre of the text block.
+# Free areas inside the ISO 5457 frame (inner frame x 20..287, y 10..200; title block occupies
+# x >= 107, y <= 66):  VIEWS = x 25..282, y 70..195;  NOTES = x 25..103, y 14..64.
+# The scale is the largest of SCALES at which the three views plus dimension margins fit VIEWS;
+# the group is centred in VIEWS; notes text size shrinks until the block fits NOTES.
+#
+# Every dimension's measured value is checked against its Param; a mismatch or missing vertex is
+# reported (K2R09_RESULTS / console), never silently drawn.
+#
+# Run options (set as variables before running, e.g. MCP run_macro args):
+#   only   = "Battery" | "Pn532" | "MaTouchBoard"  -> build just that page (default: all three)
+#   export = True  -> also export drawings/<Component>.pdf (default False)
 #
 # Notes:
-# - Dimension font/arrow sizes are set per dimension (3.5 / 2.5 mm). Bradley's TechDraw preference
-#   has Dimensions FontSize = 200 mm, which otherwise produces giant labels. Preferences untouched.
-# - PDF export needs the page open in the GUI, so the macro opens each page before exporting.
-# - The notes block is static text: re-run this macro after changing Params to refresh it.
-#   Views and dimensions follow the model on recompute.
-# - Idempotent: REUSES the page and all TechDraw objects on re-runs (never deletes them: deleting a
-#   page mid-projection segfaulted FreeCAD 1.1.4 on 2026-10-31). Does NOT save the FCStd files.
-# - Takes >30 s for all three pages. The MCP bridge caps EVERY call (run_macro and execute_python)
-#   at ~30 s, so split the work: one component per call, or run it from FreeCAD's Macro menu.
+# - Dimension font/arrow sizes are set per dimension (3.5 / 2.5 mm): Bradley's TechDraw preference
+#   has Dimensions FontSize = 200 mm. Preferences untouched.
+# - Idempotent: REUSES the page and all TechDraw objects (never deletes them: deleting a page
+#   mid-projection segfaulted FreeCAD 1.1.4 on 2026-10-31). Does NOT save the FCStd files.
+# - The MCP bridge caps every call at ~30 s: run one component per call (only=...).
+# - The notes block is static text: re-run after changing Params. Views/dims follow the model.
 
 import os
 import time
@@ -41,6 +48,15 @@ PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
 TEMPLATE = os.path.join(App.getResourceDir(), "Mod", "TechDraw", "Templates",
                         "ISO", "A4_Landscape_ISO5457_minimal.svg")
 TOL = 0.02
+
+VIEWS = (25.0, 282.0, 70.0, 195.0)   # x0, x1, y0, y1 (page mm)
+NOTES = (25.0, 103.0, 14.0, 64.0)
+SPACING = 15.0
+DIM_MARGIN = 10.0                    # room around the group for dimension lines/labels
+SCALES = [(2.0, "2 : 1"), (1.5, "3 : 2"), (1.0, "1 : 1"), (0.75, "3 : 4"), (0.5, "1 : 2")]
+
+ONLY = globals().get("only")
+EXPORT = bool(globals().get("export", False))
 
 
 def rp(p):
@@ -62,8 +78,14 @@ def pv(n):
     return getattr(VS, n).Value
 
 
-def pdesc(n):
-    return VS.getDocumentationOfProperty(n)
+def tag(n):
+    d = VS.getDocumentationOfProperty(n).lower()
+    for key, label in (("placeholder", "PLACEHOLDER"), ("estimate", "estimate"),
+                       ("presumed", "presumed"), ("caliper", "calipers"),
+                       (".brd", ".brd"), ("manual", "manual")):
+        if key in d:
+            return f"  [{label}]"
+    return ""
 
 
 def pump(n=6, dt=0.15):
@@ -84,20 +106,18 @@ def _signature(views):
     sig = []
     for v in views:
         n = len(v.getVisibleVertexes())
-        pts = tuple(sorted((round(v.getVertexByIndex(i).Point.x, 3),
-                            round(v.getVertexByIndex(i).Point.y, 3)) for i in range(n)))
-        sig.append(pts)
+        sig.append(tuple(sorted((round(v.getVertexByIndex(i).Point.x, 3),
+                                 round(v.getVertexByIndex(i).Point.y, 3)) for i in range(n))))
     return tuple(sig)
 
 
 def wait_geometry(views):
-    """TechDraw computes views in the background. Wait until every view has geometry AND the
-    vertex sets are unchanged across 3 consecutive polls (first run on 2026-10-31 looked up
-    vertices too early and missed all Battery dimensions)."""
+    """TechDraw projects views on a background thread: wait until every view has geometry and
+    the vertex sets are unchanged across 3 consecutive polls."""
     last, stable = None, 0
-    for _ in range(80):
+    for _ in range(60):
         views[0].Document.recompute()
-        pump(2, 0.2)
+        pump(2, 0.15)
         try:
             sig = _signature(views)
         except Exception:
@@ -118,7 +138,7 @@ def find_vertex(view, x, y, tries=10):
             p = view.getVertexByIndex(i).Point
             if abs(p.x - x) < TOL and abs(p.y - y) < TOL:
                 return f"Vertex{i}"
-        pump(2, 0.2)
+        pump(2, 0.15)
     return None
 
 
@@ -144,15 +164,40 @@ def get_or_add(doc, type_id, name):
     return (o, False) if o is not None else (doc.addObject(type_id, name), True)
 
 
+def layout(bb):
+    """Pick the scale and the Front-view centre so Front/Top/Right fit VIEWS (third angle:
+    Top above Front, Right to the right of Front)."""
+    Lx, Ly, Lz = bb.XLength, bb.YLength, bb.ZLength
+    x0, x1, y0, y1 = VIEWS
+    W, H = x1 - x0 - 2 * DIM_MARGIN, y1 - y0 - 2 * DIM_MARGIN
+    for s, text in SCALES:
+        w = (Lx + Ly) * s + SPACING
+        h = (Ly + Lz) * s + SPACING
+        if w <= W and h <= H:
+            xF = x0 + DIM_MARGIN + (W - w) / 2 + Lx * s / 2
+            yF = y0 + DIM_MARGIN + (H - h) / 2 + Lz * s / 2
+            return s, text, xF, yF
+    raise RuntimeError(f"Part {Lx:.1f} x {Ly:.1f} x {Lz:.1f} does not fit even at 1:2")
+
+
+def notes_size(lines):
+    """Largest text size <= 3.0 at which the block fits NOTES. With Font = osifont (measured on
+    the rendered page 2026-10-31): line pitch ~2.2*size, char width ~0.62*size. NB: with Font left
+    empty FreeCAD 1.1.4 IGNORES TextSize and draws ~1.1 mm text, so the macro always sets Font."""
+    w = NOTES[1] - NOTES[0] - 2
+    h = NOTES[3] - NOTES[2] - 2
+    longest = max(len(l) for l in lines)
+    return round(min(3.0, w / (0.62 * longest), h / (2.2 * len(lines))), 2)
+
+
 def build(spec):
-    """Create the page on first run; on re-runs REUSE every TechDraw object and update it in place.
-    Never removeObject() a TechDraw object: on 2026-10-31 deleting a page whose views were still
-    being projected on a background thread segfaulted FreeCAD 1.1.4 (DrawPage::unsetupObject)."""
     doc = open_doc(spec["file"])
     Gui.setActiveDocument(doc.Name)
     body = doc.getObject("Body")
     bb = body.Shape.BoundBox
     cx, cy, cz = bb.Center.x, bb.Center.y, bb.Center.z
+    s, scale_text, xF, yF = layout(bb)
+    hx, hy, hz = bb.XLength * s / 2, bb.YLength * s / 2, bb.ZLength * s / 2   # half sizes on paper
 
     page, _ = get_or_add(doc, "TechDraw::DrawPage", "Drawing")
     tpl, _ = get_or_add(doc, "TechDraw::DrawSVGTemplate", "DrawingTemplate")
@@ -169,18 +214,17 @@ def build(spec):
         if t not in have:
             grp.addProjection(t)
     grp.ScaleType = "Custom"
-    grp.Scale = spec["scale"]
-    grp.spacingX = 18
-    grp.spacingY = 18
-    grp.X, grp.Y = spec["group_xy"]
+    grp.Scale = s
+    grp.spacingX = SPACING
+    grp.spacingY = SPACING
+    grp.X, grp.Y = xF, yF
     doc.recompute()
     page.ViewObject.doubleClicked()
     pump()
     views = {v.Type: v for v in grp.Views}
     wait_geometry(list(views.values()))
 
-    # model (X, Y, Z) -> view coords, per view (views are centred on the body's BoundBox)
-    def vc(view, X=None, Y=None, Z=None):
+    def vc(view, X=None, Y=None, Z=None):   # model coords -> view coords (centred, unscaled)
         if view == "Top":
             return X - cx, Y - cy
         if view == "Front":
@@ -189,23 +233,29 @@ def build(spec):
             return Y - cy, Z - cz
         raise ValueError(view)
 
+    # label offsets (page mm from the view centre), by placement keyword
+    half = {"Top": (hx, hy), "Front": (hx, hz), "Right": (hy, hz)}
+
+    def offset(view, where, near=None):
+        ax, ay = half[view]
+        if where == "corner":   # label beyond the corner nearest the feature it points at
+            nx, ny = vc(view, **near)
+            return ((ax + 6) if nx >= 0 else -(ax + 6), (ay + 6) if ny >= 0 else -(ay + 6))
+        return {"above": (0, ay + 6), "above2": (0, ay + 12), "below": (0, -(ay + 6)),
+                "left": (-(ax + 8), 0), "right": (ax + 8, 0), "right2": (ax + 8, -(ay * 0.6))}[where]
+
     report = []
     for k, d in enumerate(spec["dims"]):
         view = views[d["view"]]
         dname = f"Dim{k:02d}"
-        refs2d = None
         if d["type"] in ("DistanceX", "DistanceY"):
-            refs = []
-            for pt in (d["a"], d["b"]):
-                vx, vy = vc(d["view"], **pt)
-                refs.append(find_vertex(view, vx, vy))
+            refs = [find_vertex(view, *vc(d["view"], **pt)) for pt in (d["a"], d["b"])]
             if None in refs:
-                report.append((d["label"], "MISSING VERTEX", d["a"], d["b"]))
+                report.append((d["label"], "MISSING VERTEX"))
                 continue
             refs2d = [(view, refs[0]), (view, refs[1])]
         else:
-            vx, vy = vc(d["view"], **d["near"])
-            e = find_edge(view, d["edge"], vx, vy)
+            e = find_edge(view, d["edge"], *vc(d["view"], **d["near"]))
             if e is None:
                 report.append((d["label"], "MISSING EDGE"))
                 continue
@@ -217,42 +267,46 @@ def build(spec):
             page.addView(dim)
         dim.ViewObject.Fontsize = 3.5
         dim.ViewObject.Arrowsize = 2.5
-        if "offset" in d:
-            dim.X, dim.Y = d["offset"]
+        dim.X, dim.Y = offset(d["view"], d["where"], d.get("near"))
         doc.recompute()
         got = dim.getRawValue()
-        ok = abs(got - d["expect"]) < 1e-3
-        report.append((d["label"], round(got, 3), d["expect"], "OK" if ok else "MISMATCH"))
+        report.append((d["label"], round(got, 3), d["expect"],
+                       "OK" if abs(got - d["expect"]) < 1e-3 else "MISMATCH"))
 
-    lines = [spec["title"], "Driving Params (<<Params>>#VarSet):"]
-    for n in spec["params"]:
-        lines.append(f"  {n} = {pv(n):g} mm   ({pdesc(n)})")
+    lines = [spec["title"], "Driving Params (<<Params>>#VarSet), mm:"]
+    lines += [f"  {n} = {pv(n):g}{tag(n)}" for n in spec["params"]]
     lines += spec.get("extra_notes", [])
-    lines.append(f"Third-angle projection. Scale {spec['scale_text']}. Regenerate: run K2R-09.")
+    lines.append(f"Third-angle projection, scale {scale_text}. Regenerate: K2R-09.")
     ann, new_ann = get_or_add(doc, "TechDraw::DrawViewAnnotation", "DrawingNotes")
     ann.Text = lines
-    ann.TextSize = 2.2
+    ann.Font = "osifont"            # required: an empty Font makes TextSize a no-op
+    ann.ScaleType = "Page"
+    ann.TextSize = notes_size(lines)
     if new_ann:
         page.addView(ann)
-    ann.X, ann.Y = spec["notes_xy"]
+    ann.X = (NOTES[0] + NOTES[1]) / 2
+    ann.Y = (NOTES[2] + NOTES[3]) / 2
 
     texts = dict(tpl.EditableTexts)
     fields = {"title": spec["title"], "drawing_number": spec["number"],
-              "document_type": "Component drawing (filler, not printed)",
+              "document_type": "Component drawing (filler)",
               "part_material": "n/a - reference filler", "general_tolerances": "reference only",
-              "scale": spec["scale_text"], "revision_index": "A", "approval_person": "not approved",
+              "scale": scale_text, "revision_index": "A", "approval_person": "not approved",
               "sheet_number": "1 / 1"}
     for key, val in fields.items():
         if key in texts:
             texts[key] = val
     tpl.EditableTexts = texts
     doc.recompute()
-    pump(8)
+    pump(6)
 
-    os.makedirs(OUT_DIR, exist_ok=True)
-    out = os.path.join(OUT_DIR, spec["pdf"])
-    TechDrawGui.exportPageAsPdf(page, out)
-    return out, report
+    out = None
+    if EXPORT:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        out = os.path.join(OUT_DIR, spec["pdf"])
+        TechDrawGui.exportPageAsPdf(page, out)
+    return dict(scale=scale_text, group_xy=(round(xF, 1), round(yF, 1)),
+                notes_size=ann.TextSize, dims=report, pdf=out)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -260,83 +314,79 @@ L2, W2, T = pv("BatteryL") / 2, pv("BatteryW") / 2, pv("BatteryT")
 SH = pv("BatteryShelfLength")
 WL = pv("BatteryWireLength")
 battery = dict(
-    file="Battery.FCStd", pdf="Battery.pdf", title="LiPo battery + lead (filler)",
-    number="K2R-DWG-01", scale=1.5, scale_text="3 : 2", group_xy=(130, 125), notes_xy=(70, 52),
+    key="Battery", file="Battery.FCStd", pdf="Battery.pdf", title="LiPo battery + lead (filler)",
+    number="K2R-DWG-01",
     dims=[
         dict(label="overall X (cell side to plug tip)", view="Top", type="DistanceX",
-             a=dict(X=-WL, Y=-(L2 + SH / 2) - pv("BatConnW") / 2),
-             b=dict(X=W2, Y=L2), expect=W2 + WL, offset=(0, 52)),
+             a=dict(X=-WL, Y=-(L2 + SH / 2) - pv("BatConnW") / 2), b=dict(X=W2, Y=L2),
+             expect=W2 + WL, where="above2"),
         dict(label="cell W", view="Top", type="DistanceX",
-             a=dict(X=-W2, Y=L2), b=dict(X=W2, Y=L2), expect=2 * W2, offset=(25, 44)),
+             a=dict(X=-W2, Y=L2), b=dict(X=W2, Y=L2), expect=2 * W2, where="above"),
         dict(label="cell L", view="Top", type="DistanceY",
-             a=dict(X=W2, Y=-L2), b=dict(X=W2, Y=L2), expect=2 * L2, offset=(42, 10)),
+             a=dict(X=W2, Y=-L2), b=dict(X=W2, Y=L2), expect=2 * L2, where="right"),
         dict(label="shelf length", view="Top", type="DistanceY",
-             a=dict(X=W2, Y=-L2 - SH), b=dict(X=W2, Y=-L2), expect=SH, offset=(42, -28)),
-        dict(label="cell T", view="Front", type="DistanceY",
-             a=dict(X=W2, Z=0), b=dict(X=W2, Z=T), expect=T, offset=(42, 0)),
+             a=dict(X=W2, Y=-L2 - SH), b=dict(X=W2, Y=-L2), expect=SH, where="right2"),
+        # Front-view sides are R4.9 arcs (no corner vertex); the square back end in the Right view has them.
+        dict(label="cell T", view="Right", type="DistanceY",
+             a=dict(Y=L2, Z=0), b=dict(Y=L2, Z=T), expect=T, where="right"),
     ],
     params=["BatteryL", "BatteryW", "BatteryT", "BatteryEdgeRadiusInset", "BatteryShelfLength",
             "BatteryShelfHeight", "BatteryWireLength", "BatteryWireDia", "BatConnW", "BatConnH",
             "BatConnL"],
-    extra_notes=["Wire: from the solder point (X 0, mid-shelf) out the -X side; length includes the plug."],
+    extra_notes=["Wire: from solder point (mid-shelf) out the -X side, plug included."],
 )
 
 PL2, PW2, PR = pv("Pn532BoardL") / 2, pv("Pn532BoardW") / 2, pv("Pn532CornerRadius")
 pn532 = dict(
-    file="Pn532.FCStd", pdf="Pn532.pdf", title="PN532 NFC Module V3 (filler)",
-    number="K2R-DWG-02", scale=2.0, scale_text="2 : 1", group_xy=(140, 130), notes_xy=(70, 40),
+    key="Pn532", file="Pn532.FCStd", pdf="Pn532.pdf", title="PN532 NFC Module V3 (filler)",
+    number="K2R-DWG-02",
     dims=[
-        dict(label="L", view="Top", type="DistanceX",
+        dict(label="L straight edge", view="Top", type="DistanceX",
              a=dict(X=-PL2 + PR, Y=PW2), b=dict(X=PL2 - PR, Y=PW2), expect=2 * PL2 - 2 * PR,
-             offset=(0, 50)),
-        dict(label="W", view="Top", type="DistanceY",
+             where="above"),
+        dict(label="W straight edge", view="Top", type="DistanceY",
              a=dict(X=PL2, Y=-PW2 + PR), b=dict(X=PL2, Y=PW2 - PR), expect=2 * PW2 - 2 * PR,
-             offset=(52, 0)),
+             where="right"),
         dict(label="corner R", view="Top", type="Radius", edge="arc",
-             near=dict(X=PL2 - PR, Y=PW2 - PR), expect=PR, offset=(40, 40)),
+             near=dict(X=PL2 - PR, Y=PW2 - PR), expect=PR, where="corner"),
         dict(label="T", view="Front", type="DistanceY",
              a=dict(X=PL2 - PR, Z=0), b=dict(X=PL2 - PR, Z=pv("Pn532BoardT")),
-             expect=pv("Pn532BoardT"), offset=(52, 0)),
+             expect=pv("Pn532BoardT"), where="left"),
     ],
     params=["Pn532BoardL", "Pn532BoardW", "Pn532BoardT", "Pn532CornerRadius", "Pn532HoleInset"],
-    extra_notes=["L/W dimensions above are the straight edge lengths (outline minus 2 x R).",
-                 "Overall outline = Pn532BoardL x Pn532BoardW. Holes not cut (filler)."],
+    extra_notes=["L/W dims are straight edges (outline - 2R). Holes not cut."],
 )
 
 BW2, BL2, BR, BT = (pv("BoardEnvelopeW") / 2, pv("BoardEnvelopeL") / 2,
                     pv("BoardEnvelopeCornerRadius"), pv("BoardEnvelopeT"))
 HX, HY = pv("PcbHoleSpanX") / 2, pv("PcbHoleSpanY") / 2
 board = dict(
-    file="MaTouchBoard.FCStd", pdf="MaTouchBoard.pdf", title="MaTouch ESP32-S3 4.3in V3.1 (filler)",
-    number="K2R-DWG-03", scale=1.0, scale_text="1 : 1", group_xy=(120, 120), notes_xy=(25, 60),
+    key="MaTouchBoard", file="MaTouchBoard.FCStd", pdf="MaTouchBoard.pdf",
+    title="MaTouch ESP32-S3 4.3in V3.1 (filler)", number="K2R-DWG-03",
     dims=[
-        dict(label="W (straight edge)", view="Top", type="DistanceX",
+        dict(label="W straight edge", view="Top", type="DistanceX",
              a=dict(X=-BW2 + BR, Y=-BL2), b=dict(X=BW2 - BR, Y=-BL2), expect=2 * BW2 - 2 * BR,
-             offset=(0, -62)),
-        dict(label="L (straight edge)", view="Top", type="DistanceY",
+             where="below"),
+        dict(label="L straight edge", view="Top", type="DistanceY",
              a=dict(X=-BW2, Y=-BL2 + BR), b=dict(X=-BW2, Y=BL2 - BR), expect=2 * BL2 - 2 * BR,
-             offset=(-45, 0)),
+             where="left"),
         dict(label="corner R", view="Top", type="Radius", edge="arc",
-             near=dict(X=-BW2 + BR, Y=-BL2 + BR), expect=BR, offset=(-40, -60)),
+             near=dict(X=-BW2 + BR, Y=-BL2 + BR), expect=BR, where="corner"),
         dict(label="hole dia", view="Top", type="Diameter", edge="hole",
-             near=dict(X=HX, Y=HY), expect=pv("PcbHoleDrill"), offset=(20, 62)),
+             near=dict(X=HX, Y=HY), expect=pv("PcbHoleDrill"), where="corner"),
         dict(label="T", view="Front", type="DistanceY",
-             a=dict(X=-BW2, Z=0), b=dict(X=-BW2, Z=BT), expect=BT, offset=(-45, 0)),
+             a=dict(X=-BW2, Z=0), b=dict(X=-BW2, Z=BT), expect=BT, where="left"),
     ],
     params=["BoardEnvelopeW", "BoardEnvelopeL", "BoardEnvelopeT", "BoardEnvelopeCornerRadius",
-            "PcbHoleSpanX", "PcbHoleSpanY", "PcbHoleDrill",
-            "UsbUartPosY", "UsbNativePosY", "BtnResetPosY", "BtnBootPosY", "BatSocketPosY",
-            "SpkSocketPosY", "SdSlotPosX", "MabeeI2cPosX", "MabeeGpioPosX"],
-    extra_notes=["Holes at (+/-PcbHoleSpanX/2, +/-PcbHoleSpanY/2). Notch sizes (*NotchW/D/H) are",
-                 "PLACEHOLDERS; notches cut down from the back face (+Z, connector side).",
-                 "Top view = back face. Orientation inferred from photo IMG_0832 + .brd."],
+            "PcbHoleSpanX", "PcbHoleSpanY", "PcbHoleDrill"],
+    extra_notes=["Connector positions: Params group Ports [.brd];",
+                 "notch W/D/H are PLACEHOLDERS. Top view = back face (+Z)."],
 )
 
-results = {}
+K2R09_RESULTS = {}
 for spec in (battery, pn532, board):
-    out, rep = build(spec)
-    results[spec["pdf"]] = rep
-    App.Console.PrintMessage(f"K2R-09: {out}\n")
-    for line in rep:
-        App.Console.PrintMessage(f"    {line}\n")
-K2R09_RESULTS = results
+    if ONLY and spec["key"] != ONLY:
+        continue
+    res = build(spec)
+    K2R09_RESULTS[spec["key"]] = res
+    App.Console.PrintMessage(f"K2R-09 {spec['key']}: {res}\n")
