@@ -10,10 +10,17 @@ PN532 RFID card, and a sound chip + speaker.
 The photo `images/hardware-prototype-2026-10-30.jpeg` shows **four** parts: display board, PN532,
 oval speaker, and a **LiPo pouch battery**. No separate amp board is visible.
 
-**Blocked on measurements** (intent.md open questions 1–4): MaTouch PCB outline, hole pattern and
-component heights (Bradley is looking for the manufacturer's model; if it's an STL, import it with
-`import_stl` and measure via the Mesh workbench); PN532, speaker and battery dimensions. Every
-`MEASURE` row below must be filled before modelling starts.
+**Board geometry is now sourced** (2026-10-31) from Makerfabs' V3.1 EAGLE board file (GitHub
+`Makerfabs/ESP32-S3-Parallel-TFT-with-Touch-4.3inch/hardware/*.brd`; reproduce with
+`scripts/extract_brd_dims.py`): outline, 8 mounting holes and every edge connector. The V3.1
+schematic confirms the **sound chip is onboard** (MAX98357A → SPK connector) and the **battery
+charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger board to house.
+
+**Still blocked on calipers** for the `MEASURE` rows: board stack height (the `.brd` is 2D), and
+the PN532, speaker and battery dimensions. All of them must be filled before modelling starts.
+
+Layout driver: USB ×2, Reset, Boot, battery and speaker connectors are **all on the +X long edge**,
+the microSD is on the −Y short edge, and the Mabee (PN532 cable) is on the +Y short edge.
 
 Strategy: **rebuild.** Every legacy model (A2plus assembly, `K2-RFID-Case-v0.0`, `ExternalCase`) is
 built around the wrong board, and ExternalCase also has 48 audit issues and face-attached sketches.
@@ -32,18 +39,23 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | LcdModuleT | Length | 3.0 mm | Board | spec: LCD module thickness |
 | ScreenActiveW | Length | 95.04 mm | Screen | spec: active area W |
 | ScreenActiveH | Length | 53.86 mm | Screen | spec: active area H |
-| ScreenActiveOffsetX / Y | Length | MEASURE | Screen | active-area centre vs module centre |
-| PcbLength / PcbWidth | Length | MEASURE | Board | MaTouch PCB outline |
-| PcbStackHeight | Length | MEASURE | Board | PCB bottom (incl. back components) to glass top |
-| PcbHoleSpanX / Y | Length | MEASURE | Board | M3 mounting-hole centres |
-| UsbUartPosX / UsbNativePosX | Length | MEASURE | Ports | USB-C centres along the board edge |
-| SdSlotPosX | Length | MEASURE | Ports | microSD slot centre |
-| ButtonPosX | Length | MEASURE | Ports | Flash/Reset button centres |
-| StandoffHeight | Length | 8.0 mm | Mounting | M3 hex standoff body (prototype uses M3 × 8 male-female) |
+| ScreenActiveOffsetShort | Length | 2.35 mm | Screen | spec drawing: AA centre is offset along the 67.20 axis, **away from the LCD FPC edge** (AA margins 4.32 / 9.02). Which PCB edge the FPC side is on: confirm on the real board |
+| PcbWidth | Length | 67.15 mm | Board | brd: outline X (short axis) |
+| PcbLength | Length | 105.50 mm | Board | brd: outline Y (long axis) |
+| PcbStackHeight | Length | MEASURE | Board | back of tallest component to glass top. `.brd` is 2D, so calipers |
+| PcbHoleSpanX | Length | 56.15 mm | Board | brd: M1–M4 hole centres, symmetric about the board centre |
+| PcbHoleSpanY | Length | 94.50 mm | Board | brd: M1–M4 |
+| PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; M3 also passes) |
+| UsbUartPosY / UsbNativePosY | Length | +4.62 / +16.29 mm | Ports | brd: USB-C centres on the **+X long edge**, from board centre |
+| BtnResetPosY / BtnBootPosY | Length | −4.69 / −11.78 mm | Ports | brd: TS24CA side buttons, +X edge |
+| BatConnPosY / SpkConnPosY | Length | +28.30 / +37.39 mm | Ports | brd: JST-2P 2.0 (battery) and 1.25 mm 2P (speaker), +X edge, internal only |
+| SdSlotPosX | Length | −10.0 mm | Ports | brd: microSD on the **−Y short edge** (from the package's locating holes; verify) |
+| MabeePosX (I2C / GPIO) | Length | −1.16 / −14.27 mm | Ports | brd: J1/J2 HY2.0-4P right-angle on the **+Y short edge**, internal only |
+| StandoffHeight | Length | MEASURE | Mounting | must clear the tallest back-side component; the prototype's 8 mm male-female standoffs were chosen for the retired Waveshare board |
+| ScrewSize | — | M2.5 (or M3) | Mounting | holes are 3.2 mm; decide M2.5 vs M3 hardware |
 | Pn532BoardL / W / T | Length | MEASURE | RFID | PN532 module outline (Elechouse V3 ≈ 42.7 × 40.4; verify) |
 | Pn532HoleSpanX / Y | Length | MEASURE | RFID | PN532 mounting holes |
 | AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
-| SoundBoardL / W / T | Length | MEASURE | Sound | separate amp board, **only if one exists** (photo shows none) |
 | SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | MEASURE | Sound | oval speaker: flat flange outline + body depth (photo) |
 | BatteryL / BatteryW / BatteryT | Length | MEASURE | Battery | LiPo pouch cell (photo); allow ~10% swell in T |
 | GrilleSlotW / GrilleSlotPitch / GrilleSlotCount | Length/Integer | 1.5 mm / 3.0 mm / 6 | Sound | speaker grille |
@@ -63,7 +75,6 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | PortCutoutClearance | Length | 0.5 mm | Clearance | USB-C plug overmold ↔ cutout, per side |
 | SdCutoutClearance | Length | 0.5 mm | Clearance | microSD card ↔ slot cutout |
 | Pn532PocketClearance | Length | 0.3 mm | Clearance | PN532 board ↔ its pocket |
-| SoundBoardPocketClearance | Length | 0.3 mm | Clearance | sound module ↔ its pocket |
 | SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker flange ↔ its seat (press fit) |
 | BatteryPocketClearance | Length | 0.5 mm | Clearance | LiPo cell ↔ its bay (loose; pouch cells swell) |
 
@@ -80,7 +91,7 @@ One clearance Param per mating interface. None is reused (global rule 4).
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
 5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
 6. Foot: Sketch `Pn532Seat` → bosses/ribs holding the PN532 with its antenna AntennaWallThick from the outer face
-7. Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`); amp-board bosses only if a separate board exists
+7. Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) (amp is onboard, so no amp-board bosses)
 7b. Sketch `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector
 8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
 9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket

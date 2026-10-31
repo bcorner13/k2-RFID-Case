@@ -20,11 +20,10 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
    - `BoardPocketClearance`: MaTouch PCB/LCD edge ↔ bottom-tray inner wall
    - `ScreenOpeningClearance`: LCD glass edge ↔ top-bezel opening
    - `ShellLipClearance`: top-bezel lip ↔ bottom-tray groove
-   - `BoltHoleClearance`: M3 screw ↔ boss through-hole
+   - `BoltHoleClearance`: M2.5/M3 screw ↔ boss through-hole
    - `PortCutoutClearance`: USB-C plug overmold ↔ side cutout
    - `SdCutoutClearance`: microSD card ↔ slot cutout
    - `Pn532PocketClearance`: PN532 RFID card ↔ its pocket
-   - `SoundBoardPocketClearance`: sound module ↔ its pocket
    - `SpeakerPocketClearance`: speaker flange ↔ its seat
    - `BatteryPocketClearance`: LiPo cell ↔ its bay (loose)
 
@@ -34,12 +33,14 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 
 **Parts to house** (Bradley named three on 2026-10-30; his photo also shows a battery), wired as in the prototype `~/Projects/k2-rfid-cyd`, which is the source of truth for hardware (its CLAUDE.md / `include/board_pins.h`):
 
-- **Display/MCU:** Makerfabs **MaTouch ESP32-S3 Parallel TFT 4.3" V3.1** (SKU E32S3RGB43). LCD module QT4300H40R10-V03: **105.50 × 67.20 × 3.0 mm**, active area **95.04 × 53.86 mm** (panel spec, `docs/MakerFabs/QT4300H40R10-V03-Spec.pdf` in the prototype repo). **PCB outline, hole pattern and component heights are unknown.** No drawing or STEP exists in either repo, so they must be measured. Edge features to expose: 2× USB-C (UART = flash/power, native USB), microSD, Flash + Reset buttons. Power is USB 5 V only; there's no charger on board.
+- **Display/MCU:** Makerfabs **MaTouch ESP32-S3 Parallel TFT 4.3" V3.1** (SKU E32S3RGB43). LCD module QT4300H40R10-V03: **105.50 × 67.20 × 3.0 mm**, active area **95.04 × 53.86 mm** (panel spec, `docs/MakerFabs/QT4300H40R10-V03-Spec.pdf` in the prototype repo). AA is centred on the long axis and offset **2.35 mm away from the LCD FPC edge** on the short axis (spec drawing p.6).
+  **PCB geometry comes from Makerfabs' V3.1 EAGLE `.brd`** (GitHub `Makerfabs/ESP32-S3-Parallel-TFT-with-Touch-4.3inch/hardware/`; re-extract with `scripts/extract_brd_dims.py`, which documents the fetch command; the `.brd` itself isn't committed): outline **67.15 × 105.50**; main holes M1–M4 at **±28.075, ±47.25** from the centre (3.2 mm drill, package "M2.5"); extra holes M7/M8 (±28.075, −39.25) and M5/M6 (≈−27.4, +18.5/+32.9); a 5 × 27 mm internal slot for the LCD ribbon. **Edges:** +X long edge has USB-C UART (y +4.62), USB-C native (+16.29), Reset (−4.69), Boot (−11.78), BAT JST-2P (+28.30) and SPK 1.25 mm (+37.39). −Y short edge has microSD (x ≈ −10.0). +Y short edge has the Mabee HY2.0 right-angle connectors (x −1.16 / −14.27). **Component heights and PCB thickness are not in the `.brd`; measure them.**
+  V3.1 schematic: **onboard MAX98357A** amp → SPK connector, **onboard TP4056** LiPo charger → BAT connector.
 - **RFID card:** PN532 module, connected to the board's Mabee I2C port by a Grove HY2.0-4P cable (DIP S1=ON, S2=OFF). Reads MIFARE Classic 1K CFS tags, so the antenna must sit behind a thin wall (`AntennaWallThick`). Module size unconfirmed.
-- **Sound:** oval speaker with a flat mounting flange (photo). No separate amp board is visible, so the "sound chip" is probably the V3.1's onboard SPK driver. Unconfirmed; firmware mentions a MAX98357A only as an option. Needs a grille.
-- **Battery:** LiPo pouch cell with a 2-pin lead, seen in the photo. Not in the firmware docs, and the charging path is unconfirmed. Pouch cells swell, so give it a loose bay (`BatteryPocketClearance`) and never press-fit it.
-- **Reference photo of all parts:** `images/hardware-prototype-2026-10-30.jpeg` (location metadata stripped; there's no scale in it, so don't measure from it). Bradley is looking for the manufacturer's board model (2026-10-30).
-- **Mounting:** the prototype uses M3 × 8 mm male-female hex standoffs (same part as `Hex-Standoff-M3-8mm`). The hole pattern must be re-measured for the MaTouch. The ≈98 × 60 mm span in the A2plus assembly is the **Waveshare** board's.
+- **Speaker:** oval, flat mounting flange (photo), driven by the onboard amp. Bradley's "sound chip" is that onboard MAX98357A, so there's no separate board to house. Needs a grille.
+- **Battery:** LiPo pouch cell (photo) → onboard BAT connector, charged by the onboard TP4056 over the UART USB-C. Pouch cells swell, so give it a loose bay (`BatteryPocketClearance`) and never press-fit it.
+- **Reference photo of all parts:** `images/hardware-prototype-2026-10-30.jpeg` (location metadata stripped; there's no scale in it, so don't measure from it).
+- **Mounting:** 3.2 mm holes, sized for M2.5 (M3 passes). The prototype's M3 × 8 standoffs were chosen for the Waveshare board; pick the standoff height from the measured back-side component height. The ≈98 × 60 mm span in the A2plus assembly is the **Waveshare** board's. Ignore it.
 - **Enclosure (per reference renders `images/*.PNG`):** handheld, screen facing up. A **bottom tray** holds the standoffs and board; a **top bezel** closes over it, exposes the display, and is screwed down (two visible screw bosses at the top end in the renders). The body narrows into a **grip**, then widens into a **foot/head** at the bottom (presumed RFID antenna / battery, still undecided, see intent.md open questions).
 - **Legacy ExternalCase layout:** `Body` = 106 × 68 × 22 tray shell (Pad + Thickness), sized to the board. `Top001` = top piece with a screen cutout (SubtractivePipe `ScreenFrame`), a label pocket and fillets. **Top001's BoundBox spans Y −204 … 64**, much larger than the board, so there's probably stray or extended geometry (`TopPlane` length 250 mm). Not yet investigated.
 
@@ -66,7 +67,7 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 
 ## Params variables (summary)
 
-`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; Pcb* MEASURE), **Screen** (ScreenActiveW/H from spec), **Ports** (USB/SD/button positions, MEASURE), **Mounting**, **RFID** (Pn532*, AntennaWallThick), **Sound** (SoundBoard*, Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Battery** (BatteryL/W/T), **Clearance** (10 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
+`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; PcbWidth/Length, PcbHoleSpanX/Y, PcbHoleDrill from the `.brd`; PcbStackHeight MEASURE), **Screen** (ScreenActiveW/H, ScreenActiveOffsetShort from spec), **Ports** (USB/button/connector/SD positions from the `.brd`), **Mounting** (StandoffHeight MEASURE, ScrewSize), **RFID** (Pn532* MEASURE, AntennaWallThick), **Sound** (Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Battery** (BatteryL/W/T MEASURE), **Clearance** (9 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
 
 ---
 
