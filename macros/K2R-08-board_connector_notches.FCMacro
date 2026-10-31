@@ -1,0 +1,175 @@
+# K2R-08-board_connector_notches.FCMacro
+#
+# Cuts the edge-connector notches into the MaTouch board filler (MaTouchBoard.FCStd, built by K2R-06).
+# Requires Params Board (K2R-05) and Ports (K2R-07) groups.
+#
+# Orientation (inferred from photo IMG_0832 + the .brd, not measured): the .brd X/Y are kept, so the
+# connector/back-plate side is +Z (Z = BoardEnvelopeT) and the screen is Z 0. Every notch is cut
+# DOWN from the back face by its H. Real connector Z positions in the stack are not modelled.
+#
+# One sketch + Pocket per connector type, all on datum BackFacePlane. Each notch is a rectangle
+# W wide along its edge, spanning from D inside the edge to ConnNotchOverrun outside it.
+# Centres use signed DistanceX/DistanceY bound to the .brd positions.
+#
+# Idempotent: wipes and re-adds sketch geometry/constraints, reuses objects. Does NOT save.
+
+import os
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "MaTouchBoard.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+
+
+def v(name):
+    if name not in pvs.PropertiesList:
+        raise RuntimeError(f"Params VarSet is missing {name}. Run K2R-05 / K2R-07 first.")
+    return getattr(pvs, name).Value
+
+
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    if not os.path.exists(TARGET):
+        raise RuntimeError(f"{TARGET} not found. Run K2R-06 first.")
+    doc = App.openDocument(TARGET)
+body = doc.getObject("Body")
+slab = doc.getObject("Slab")
+xy = [o for o in body.Origin.OriginFeatures if o.Role == "XY_Plane"][0]
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+# (type, [(name, edge, position Param)], W, D, H Params)
+TYPES = [
+    ("UsbC", [("UsbUart", "+X", "UsbUartPosY"), ("UsbNative", "+X", "UsbNativePosY")],
+     "UsbCNotchW", "UsbCNotchD", "UsbCNotchH"),
+    ("Button", [("BtnReset", "+X", "BtnResetPosY"), ("BtnBoot", "+X", "BtnBootPosY")],
+     "ButtonNotchW", "ButtonNotchD", "ButtonNotchH"),
+    ("BatSocket", [("BatSocket", "+X", "BatSocketPosY")],
+     "BatSocketNotchW", "BatSocketNotchD", "BatSocketNotchH"),
+    ("SpkSocket", [("SpkSocket", "+X", "SpkSocketPosY")],
+     "SpkSocketNotchW", "SpkSocketNotchD", "SpkSocketNotchH"),
+    ("Sd", [("SdSlot", "-Y", "SdSlotPosX")], "SdNotchW", "SdNotchD", "SdNotchH"),
+    ("Mabee", [("MabeeI2c", "+Y", "MabeeI2cPosX"), ("MabeeGpio", "+Y", "MabeeGpioPosX")],
+     "MabeeNotchW", "MabeeNotchD", "MabeeNotchH"),
+]
+
+# ---- Datum on the back face -----------------------------------------------------------------
+if doc.getObject("NotchUsbC") is None:
+    body.Tip = slab
+back = get_or_new("PartDesign::Plane", "BackFacePlane")
+back.AttachmentSupport = [(xy, "")]
+back.MapMode = "FlatFace"
+back.setExpression("AttachmentOffset.Base.z", P + "BoardEnvelopeT")
+
+V = App.Vector
+OV = P + "ConnNotchOverrun"
+HW, HL = f"{P}BoardEnvelopeW / 2", f"{P}BoardEnvelopeL / 2"
+
+
+def add_rect(sk, cx, cy, sx, sy, cx_e, cy_e, sx_e, sy_e):
+    """Centre-constrained rectangle (4 lines + construction centre point). DoF 0."""
+    g0 = len(sk.Geometry)
+    pts = [V(cx - sx / 2, cy - sy / 2, 0), V(cx + sx / 2, cy - sy / 2, 0),
+           V(cx + sx / 2, cy + sy / 2, 0), V(cx - sx / 2, cy + sy / 2, 0)]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]), False)
+    c = sk.addGeometry(Part.Point(V(cx, cy, 0)), True)
+    for i in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", g0 + i, 2, g0 + (i + 1) % 4, 1))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0 + 2))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 1))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 3))
+    sk.addConstraint(Sketcher.Constraint("Symmetric", g0, 1, g0 + 2, 1, c, 1))
+    for ctype, a, b, val, expr in [("DistanceX", (-1, 1), (c, 1), cx, cx_e),
+                                   ("DistanceY", (-1, 1), (c, 1), cy, cy_e),
+                                   ("DistanceX", (g0, 1), (g0, 2), sx, sx_e),
+                                   ("DistanceY", (g0 + 1, 1), (g0 + 1, 2), sy, sy_e)]:
+        k = sk.addConstraint(Sketcher.Constraint(ctype, a[0], a[1], b[0], b[1], val))
+        sk.setExpression(f"Constraints[{k}]", expr)
+
+
+summary = []
+last = None
+for tname, notches, pW, pD, pH in TYPES:
+    W, Dp, ov = v(pW), v(pD), v("ConnNotchOverrun")
+    w2, l2 = v("BoardEnvelopeW") / 2, v("BoardEnvelopeL") / 2
+    sk = get_or_new("Sketcher::SketchObject", f"Notch{tname}Sketch")
+    sk.AttachmentSupport = [(back, "")]
+    sk.MapMode = "FlatFace"
+    for path, _ in list(sk.ExpressionEngine):
+        sk.setExpression(path, None)
+    sk.deleteAllGeometry()
+    depth_e = f"{P}{pD} + {OV}"
+    for nname, edge, pos in notches:
+        pv = v(pos)
+        if edge == "+X":
+            cx, cy, sx, sy = w2 + (ov - Dp) / 2, pv, Dp + ov, W
+            cx_e, cy_e = f"{HW} + ({OV} - {P}{pD}) / 2", P + pos
+            sx_e, sy_e = depth_e, P + pW
+        elif edge == "+Y":
+            cx, cy, sx, sy = pv, l2 + (ov - Dp) / 2, W, Dp + ov
+            cx_e, cy_e = P + pos, f"{HL} + ({OV} - {P}{pD}) / 2"
+            sx_e, sy_e = P + pW, depth_e
+        elif edge == "-Y":
+            cx, cy, sx, sy = pv, -(l2 + (ov - Dp) / 2), W, Dp + ov
+            cx_e, cy_e = P + pos, f"-({HL} + ({OV} - {P}{pD}) / 2)"
+            sx_e, sy_e = P + pW, depth_e
+        else:
+            raise RuntimeError(f"unknown edge {edge}")
+        add_rect(sk, cx, cy, sx, sy, cx_e, cy_e, sx_e, sy_e)
+        summary.append((nname, edge, round(cx, 3), round(cy, 3)))
+    doc.recompute()
+    sk.solve()   # success code only; check DoF explicitly
+    if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+            or sk.ConflictingConstraints or sk.MalformedConstraints):
+        raise RuntimeError(f"{sk.Name}: DoF={sk.DoF} redundant={sk.RedundantConstraints} "
+                           f"conflicting={sk.ConflictingConstraints}")
+    pk = get_or_new("PartDesign::Pocket", f"Notch{tname}")
+    pk.Profile = sk
+    pk.Type = "Length"
+    pk.Reversed = False
+    pk.setExpression("Length", P + pH)
+    doc.recompute()
+    last = pk
+
+body.Tip = last
+for o in body.Group:
+    if o.isDerivedFrom("PartDesign::Feature"):
+        o.Visibility = (o is last)
+doc.recompute()
+bb = body.Shape.BoundBox
+App.Console.PrintMessage(
+    f"K2R-08: notches {summary}\n  BoundBox X {bb.XMin:.2f}..{bb.XMax:.2f} Y {bb.YMin:.2f}..{bb.YMax:.2f} "
+    f"Z {bb.ZMin:.2f}..{bb.ZMax:.2f} solids={len(body.Shape.Solids)} valid={body.Shape.isValid()} (not saved)\n")

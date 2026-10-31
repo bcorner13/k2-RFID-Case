@@ -1,0 +1,90 @@
+# K2R-07-board_connector_params.FCMacro
+#
+# Adds the MaTouch edge-connector Params (plan.md "Ports" rows) to k2-RFID-Case/Params.FCStd.
+# Run K2R-00 first. Idempotent: existing properties are never overwritten.
+#
+# Sources:
+#   *PosX / *PosY  -> Makerfabs V3.1 EAGLE .brd (scripts/extract_brd_dims.py), signed, from the
+#                     board centre. +X long edge: USB-C x2, buttons, BAT, SPK. -Y: microSD. +Y: Mabee x2.
+#   *NotchW/D/H    -> PLACEHOLDERS (typical datasheet sizes), not measured. W = width along the
+#                     edge, D = depth into the board from the edge, H = height down from the back face.
+#   ConnNotchOverrun -> geometric overshoot past the slab edge for a clean cut (not a fit clearance).
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+D = "App::PropertyDistance"     # signed positions
+G = "Ports"
+PH = "PLACEHOLDER, not measured"
+PARAMS = [
+    ("UsbUartPosY", D, 4.62, "USB-C (UART) centre Y on the +X edge. .brd"),
+    ("UsbNativePosY", D, 16.29, "USB-C (native) centre Y on the +X edge. .brd"),
+    ("BtnResetPosY", D, -4.69, "Reset button centre Y on the +X edge. .brd"),
+    ("BtnBootPosY", D, -11.78, "Boot button centre Y on the +X edge. .brd"),
+    ("BatSocketPosY", D, 28.30, "BAT JST-PH 2P socket centre Y on the +X edge. .brd"),
+    ("SpkSocketPosY", D, 37.39, "SPK 1.25 mm 2P socket centre Y on the +X edge. .brd"),
+    ("SdSlotPosX", D, -10.0, "microSD slot centre X on the -Y edge. .brd (from locating holes; verify)"),
+    ("MabeeI2cPosX", D, -1.16, "Mabee I2C (PN532 cable) centre X on the +Y edge. .brd"),
+    ("MabeeGpioPosX", D, -14.27, "Mabee GPIO centre X on the +Y edge. .brd"),
+    ("UsbCNotchW", L, 9.0, "USB-C notch width along edge. " + PH),
+    ("UsbCNotchD", L, 7.5, "USB-C notch depth into board. " + PH),
+    ("UsbCNotchH", L, 3.3, "USB-C notch height from back face. " + PH),
+    ("ButtonNotchW", L, 4.0, "Button notch width. " + PH),
+    ("ButtonNotchD", L, 3.0, "Button notch depth. " + PH),
+    ("ButtonNotchH", L, 3.5, "Button notch height. " + PH),
+    ("BatSocketNotchW", L, 6.0, "BAT socket notch width. " + PH),
+    ("BatSocketNotchD", L, 7.6, "BAT socket notch depth. " + PH),
+    ("BatSocketNotchH", L, 4.8, "BAT socket notch height. " + PH),
+    ("SpkSocketNotchW", L, 5.0, "SPK socket notch width. " + PH),
+    ("SpkSocketNotchD", L, 5.5, "SPK socket notch depth. " + PH),
+    ("SpkSocketNotchH", L, 3.5, "SPK socket notch height. " + PH),
+    ("SdNotchW", L, 12.0, "microSD notch width. " + PH),
+    ("SdNotchD", L, 3.0, "microSD notch depth. " + PH),
+    ("SdNotchH", L, 2.0, "microSD notch height. " + PH),
+    ("MabeeNotchW", L, 10.0, "Mabee HY2.0-4P notch width. " + PH),
+    ("MabeeNotchD", L, 6.0, "Mabee notch depth. " + PH),
+    ("MabeeNotchH", L, 5.5, "Mabee notch height. " + PH),
+    ("ConnNotchOverrun", L, 1.0, "Notch sketch overshoot past the slab edge (geometric, not a fit)"),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if not os.path.exists(PARAMS_PATH):
+        raise RuntimeError(f"{PARAMS_PATH} not found. Run K2R-00-bootstrap_params first.")
+    doc = App.openDocument(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    raise RuntimeError("Params.FCStd has no VarSet. Run K2R-00-bootstrap_params first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-07: connector Params in {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")

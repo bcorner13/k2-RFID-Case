@@ -1,0 +1,342 @@
+# K2R-09-component_drawings.FCMacro
+#
+# Builds a TechDraw page ("Drawing") inside each component FCStd and exports it to
+# k2-RFID-Case/drawings/<Component>.pdf.
+#   Battery.FCStd      -> drawings/Battery.pdf
+#   Pn532.FCStd        -> drawings/Pn532.pdf
+#   MaTouchBoard.FCStd -> drawings/MaTouchBoard.pdf
+#
+# Each page: ISO 5457 minimal A4 landscape template, third-angle projection group (Front / Top /
+# Right) of the Body, the main dimensions, and a notes block listing every driving Param with its
+# source (calipers / manual / .brd / PLACEHOLDER).
+#
+# Every dimension's measured value is checked against its Param. A mismatch or a missing vertex
+# is reported in the console and in the macro's result, never silently drawn.
+#
+# Notes:
+# - Dimension font/arrow sizes are set per dimension (3.5 / 2.5 mm). Bradley's TechDraw preference
+#   has Dimensions FontSize = 200 mm, which otherwise produces giant labels. Preferences untouched.
+# - PDF export needs the page open in the GUI, so the macro opens each page before exporting.
+# - The notes block is static text: re-run this macro after changing Params to refresh it.
+#   Views and dimensions follow the model on recompute.
+# - Idempotent: REUSES the page and all TechDraw objects on re-runs (never deletes them: deleting a
+#   page mid-projection segfaulted FreeCAD 1.1.4 on 2026-10-31). Does NOT save the FCStd files.
+# - Takes >30 s for all three pages. The MCP bridge caps EVERY call (run_macro and execute_python)
+#   at ~30 s, so split the work: one component per call, or run it from FreeCAD's Macro menu.
+
+import os
+import time
+import FreeCAD as App
+import FreeCADGui as Gui
+import TechDraw
+import TechDrawGui
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+OUT_DIR = os.path.join(PROJECT_DIR, "drawings")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TEMPLATE = os.path.join(App.getResourceDir(), "Mod", "TechDraw", "Templates",
+                        "ISO", "A4_Landscape_ISO5457_minimal.svg")
+TOL = 0.02
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+VS = params.getObject("VarSet")
+
+
+def pv(n):
+    return getattr(VS, n).Value
+
+
+def pdesc(n):
+    return VS.getDocumentationOfProperty(n)
+
+
+def pump(n=6, dt=0.15):
+    for _ in range(n):
+        Gui.updateGui()
+        time.sleep(dt)
+
+
+def open_doc(fname):
+    path = os.path.join(PROJECT_DIR, fname)
+    for d in App.listDocuments().values():
+        if rp(d.FileName) == rp(path):
+            return d
+    return App.openDocument(path)
+
+
+def _signature(views):
+    sig = []
+    for v in views:
+        n = len(v.getVisibleVertexes())
+        pts = tuple(sorted((round(v.getVertexByIndex(i).Point.x, 3),
+                            round(v.getVertexByIndex(i).Point.y, 3)) for i in range(n)))
+        sig.append(pts)
+    return tuple(sig)
+
+
+def wait_geometry(views):
+    """TechDraw computes views in the background. Wait until every view has geometry AND the
+    vertex sets are unchanged across 3 consecutive polls (first run on 2026-10-31 looked up
+    vertices too early and missed all Battery dimensions)."""
+    last, stable = None, 0
+    for _ in range(80):
+        views[0].Document.recompute()
+        pump(2, 0.2)
+        try:
+            sig = _signature(views)
+        except Exception:
+            sig = None
+        if sig and all(len(s) > 0 for s in sig) and sig == last:
+            stable += 1
+            if stable >= 3:
+                return
+        else:
+            stable = 0
+        last = sig
+    raise RuntimeError("TechDraw views never produced stable geometry")
+
+
+def find_vertex(view, x, y, tries=10):
+    for _ in range(tries):
+        for i in range(len(view.getVisibleVertexes())):
+            p = view.getVertexByIndex(i).Point
+            if abs(p.x - x) < TOL and abs(p.y - y) < TOL:
+                return f"Vertex{i}"
+        pump(2, 0.2)
+    return None
+
+
+def find_edge(view, kind, x=None, y=None):
+    """kind: 'hole' (full circle) or 'arc'. Nearest one to (x, y) in view coords."""
+    best, bestd = None, 1e9
+    for i in range(len(view.getVisibleEdges())):
+        e = view.getEdgeByIndex(i)
+        if e.Curve.__class__.__name__ != "Circle":
+            continue
+        full = abs(e.Length - 2 * 3.141592653589793 * e.Curve.Radius) < 1e-3
+        if (kind == "hole") != full:
+            continue
+        c = e.Curve.Center
+        dd = 0 if x is None else (c.x - x) ** 2 + (c.y - y) ** 2
+        if dd < bestd:
+            best, bestd = f"Edge{i}", dd
+    return best
+
+
+def get_or_add(doc, type_id, name):
+    o = doc.getObject(name)
+    return (o, False) if o is not None else (doc.addObject(type_id, name), True)
+
+
+def build(spec):
+    """Create the page on first run; on re-runs REUSE every TechDraw object and update it in place.
+    Never removeObject() a TechDraw object: on 2026-10-31 deleting a page whose views were still
+    being projected on a background thread segfaulted FreeCAD 1.1.4 (DrawPage::unsetupObject)."""
+    doc = open_doc(spec["file"])
+    Gui.setActiveDocument(doc.Name)
+    body = doc.getObject("Body")
+    bb = body.Shape.BoundBox
+    cx, cy, cz = bb.Center.x, bb.Center.y, bb.Center.z
+
+    page, _ = get_or_add(doc, "TechDraw::DrawPage", "Drawing")
+    tpl, _ = get_or_add(doc, "TechDraw::DrawSVGTemplate", "DrawingTemplate")
+    if tpl.Template != TEMPLATE:
+        tpl.Template = TEMPLATE
+    page.Template = tpl
+    grp, new_grp = get_or_add(doc, "TechDraw::DrawProjGroup", "DrawingViews")
+    if new_grp:
+        page.addView(grp)
+    grp.Source = [body]
+    grp.ProjectionType = "Third angle"
+    have = {v.Type for v in grp.Views}
+    for t in ("Front", "Top", "Right"):
+        if t not in have:
+            grp.addProjection(t)
+    grp.ScaleType = "Custom"
+    grp.Scale = spec["scale"]
+    grp.spacingX = 18
+    grp.spacingY = 18
+    grp.X, grp.Y = spec["group_xy"]
+    doc.recompute()
+    page.ViewObject.doubleClicked()
+    pump()
+    views = {v.Type: v for v in grp.Views}
+    wait_geometry(list(views.values()))
+
+    # model (X, Y, Z) -> view coords, per view (views are centred on the body's BoundBox)
+    def vc(view, X=None, Y=None, Z=None):
+        if view == "Top":
+            return X - cx, Y - cy
+        if view == "Front":
+            return X - cx, Z - cz
+        if view == "Right":
+            return Y - cy, Z - cz
+        raise ValueError(view)
+
+    report = []
+    for k, d in enumerate(spec["dims"]):
+        view = views[d["view"]]
+        dname = f"Dim{k:02d}"
+        refs2d = None
+        if d["type"] in ("DistanceX", "DistanceY"):
+            refs = []
+            for pt in (d["a"], d["b"]):
+                vx, vy = vc(d["view"], **pt)
+                refs.append(find_vertex(view, vx, vy))
+            if None in refs:
+                report.append((d["label"], "MISSING VERTEX", d["a"], d["b"]))
+                continue
+            refs2d = [(view, refs[0]), (view, refs[1])]
+        else:
+            vx, vy = vc(d["view"], **d["near"])
+            e = find_edge(view, d["edge"], vx, vy)
+            if e is None:
+                report.append((d["label"], "MISSING EDGE"))
+                continue
+            refs2d = [(view, e)]
+        dim, new_dim = get_or_add(doc, "TechDraw::DrawViewDimension", dname)
+        dim.Type = d["type"]
+        dim.References2D = refs2d
+        if new_dim:
+            page.addView(dim)
+        dim.ViewObject.Fontsize = 3.5
+        dim.ViewObject.Arrowsize = 2.5
+        if "offset" in d:
+            dim.X, dim.Y = d["offset"]
+        doc.recompute()
+        got = dim.getRawValue()
+        ok = abs(got - d["expect"]) < 1e-3
+        report.append((d["label"], round(got, 3), d["expect"], "OK" if ok else "MISMATCH"))
+
+    lines = [spec["title"], "Driving Params (<<Params>>#VarSet):"]
+    for n in spec["params"]:
+        lines.append(f"  {n} = {pv(n):g} mm   ({pdesc(n)})")
+    lines += spec.get("extra_notes", [])
+    lines.append(f"Third-angle projection. Scale {spec['scale_text']}. Regenerate: run K2R-09.")
+    ann, new_ann = get_or_add(doc, "TechDraw::DrawViewAnnotation", "DrawingNotes")
+    ann.Text = lines
+    ann.TextSize = 2.2
+    if new_ann:
+        page.addView(ann)
+    ann.X, ann.Y = spec["notes_xy"]
+
+    texts = dict(tpl.EditableTexts)
+    fields = {"title": spec["title"], "drawing_number": spec["number"],
+              "document_type": "Component drawing (filler, not printed)",
+              "part_material": "n/a - reference filler", "general_tolerances": "reference only",
+              "scale": spec["scale_text"], "revision_index": "A", "approval_person": "not approved",
+              "sheet_number": "1 / 1"}
+    for key, val in fields.items():
+        if key in texts:
+            texts[key] = val
+    tpl.EditableTexts = texts
+    doc.recompute()
+    pump(8)
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out = os.path.join(OUT_DIR, spec["pdf"])
+    TechDrawGui.exportPageAsPdf(page, out)
+    return out, report
+
+
+# ---------------------------------------------------------------------------------------------
+L2, W2, T = pv("BatteryL") / 2, pv("BatteryW") / 2, pv("BatteryT")
+SH = pv("BatteryShelfLength")
+WL = pv("BatteryWireLength")
+battery = dict(
+    file="Battery.FCStd", pdf="Battery.pdf", title="LiPo battery + lead (filler)",
+    number="K2R-DWG-01", scale=1.5, scale_text="3 : 2", group_xy=(130, 125), notes_xy=(70, 52),
+    dims=[
+        dict(label="overall X (cell side to plug tip)", view="Top", type="DistanceX",
+             a=dict(X=-WL, Y=-(L2 + SH / 2) - pv("BatConnW") / 2),
+             b=dict(X=W2, Y=L2), expect=W2 + WL, offset=(0, 52)),
+        dict(label="cell W", view="Top", type="DistanceX",
+             a=dict(X=-W2, Y=L2), b=dict(X=W2, Y=L2), expect=2 * W2, offset=(25, 44)),
+        dict(label="cell L", view="Top", type="DistanceY",
+             a=dict(X=W2, Y=-L2), b=dict(X=W2, Y=L2), expect=2 * L2, offset=(42, 10)),
+        dict(label="shelf length", view="Top", type="DistanceY",
+             a=dict(X=W2, Y=-L2 - SH), b=dict(X=W2, Y=-L2), expect=SH, offset=(42, -28)),
+        dict(label="cell T", view="Front", type="DistanceY",
+             a=dict(X=W2, Z=0), b=dict(X=W2, Z=T), expect=T, offset=(42, 0)),
+    ],
+    params=["BatteryL", "BatteryW", "BatteryT", "BatteryEdgeRadiusInset", "BatteryShelfLength",
+            "BatteryShelfHeight", "BatteryWireLength", "BatteryWireDia", "BatConnW", "BatConnH",
+            "BatConnL"],
+    extra_notes=["Wire: from the solder point (X 0, mid-shelf) out the -X side; length includes the plug."],
+)
+
+PL2, PW2, PR = pv("Pn532BoardL") / 2, pv("Pn532BoardW") / 2, pv("Pn532CornerRadius")
+pn532 = dict(
+    file="Pn532.FCStd", pdf="Pn532.pdf", title="PN532 NFC Module V3 (filler)",
+    number="K2R-DWG-02", scale=2.0, scale_text="2 : 1", group_xy=(140, 130), notes_xy=(70, 40),
+    dims=[
+        dict(label="L", view="Top", type="DistanceX",
+             a=dict(X=-PL2 + PR, Y=PW2), b=dict(X=PL2 - PR, Y=PW2), expect=2 * PL2 - 2 * PR,
+             offset=(0, 50)),
+        dict(label="W", view="Top", type="DistanceY",
+             a=dict(X=PL2, Y=-PW2 + PR), b=dict(X=PL2, Y=PW2 - PR), expect=2 * PW2 - 2 * PR,
+             offset=(52, 0)),
+        dict(label="corner R", view="Top", type="Radius", edge="arc",
+             near=dict(X=PL2 - PR, Y=PW2 - PR), expect=PR, offset=(40, 40)),
+        dict(label="T", view="Front", type="DistanceY",
+             a=dict(X=PL2 - PR, Z=0), b=dict(X=PL2 - PR, Z=pv("Pn532BoardT")),
+             expect=pv("Pn532BoardT"), offset=(52, 0)),
+    ],
+    params=["Pn532BoardL", "Pn532BoardW", "Pn532BoardT", "Pn532CornerRadius", "Pn532HoleInset"],
+    extra_notes=["L/W dimensions above are the straight edge lengths (outline minus 2 x R).",
+                 "Overall outline = Pn532BoardL x Pn532BoardW. Holes not cut (filler)."],
+)
+
+BW2, BL2, BR, BT = (pv("BoardEnvelopeW") / 2, pv("BoardEnvelopeL") / 2,
+                    pv("BoardEnvelopeCornerRadius"), pv("BoardEnvelopeT"))
+HX, HY = pv("PcbHoleSpanX") / 2, pv("PcbHoleSpanY") / 2
+board = dict(
+    file="MaTouchBoard.FCStd", pdf="MaTouchBoard.pdf", title="MaTouch ESP32-S3 4.3in V3.1 (filler)",
+    number="K2R-DWG-03", scale=1.0, scale_text="1 : 1", group_xy=(120, 120), notes_xy=(25, 60),
+    dims=[
+        dict(label="W (straight edge)", view="Top", type="DistanceX",
+             a=dict(X=-BW2 + BR, Y=-BL2), b=dict(X=BW2 - BR, Y=-BL2), expect=2 * BW2 - 2 * BR,
+             offset=(0, -62)),
+        dict(label="L (straight edge)", view="Top", type="DistanceY",
+             a=dict(X=-BW2, Y=-BL2 + BR), b=dict(X=-BW2, Y=BL2 - BR), expect=2 * BL2 - 2 * BR,
+             offset=(-45, 0)),
+        dict(label="corner R", view="Top", type="Radius", edge="arc",
+             near=dict(X=-BW2 + BR, Y=-BL2 + BR), expect=BR, offset=(-40, -60)),
+        dict(label="hole dia", view="Top", type="Diameter", edge="hole",
+             near=dict(X=HX, Y=HY), expect=pv("PcbHoleDrill"), offset=(20, 62)),
+        dict(label="T", view="Front", type="DistanceY",
+             a=dict(X=-BW2, Z=0), b=dict(X=-BW2, Z=BT), expect=BT, offset=(-45, 0)),
+    ],
+    params=["BoardEnvelopeW", "BoardEnvelopeL", "BoardEnvelopeT", "BoardEnvelopeCornerRadius",
+            "PcbHoleSpanX", "PcbHoleSpanY", "PcbHoleDrill",
+            "UsbUartPosY", "UsbNativePosY", "BtnResetPosY", "BtnBootPosY", "BatSocketPosY",
+            "SpkSocketPosY", "SdSlotPosX", "MabeeI2cPosX", "MabeeGpioPosX"],
+    extra_notes=["Holes at (+/-PcbHoleSpanX/2, +/-PcbHoleSpanY/2). Notch sizes (*NotchW/D/H) are",
+                 "PLACEHOLDERS; notches cut down from the back face (+Z, connector side).",
+                 "Top view = back face. Orientation inferred from photo IMG_0832 + .brd."],
+)
+
+results = {}
+for spec in (battery, pn532, board):
+    out, rep = build(spec)
+    results[spec["pdf"]] = rep
+    App.Console.PrintMessage(f"K2R-09: {out}\n")
+    for line in rep:
+        App.Console.PrintMessage(f"    {line}\n")
+K2R09_RESULTS = results

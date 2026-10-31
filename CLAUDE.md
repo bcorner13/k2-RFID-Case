@@ -4,7 +4,7 @@
 
 The legacy files also predate the standards. Everything modelled in Feb 2026 is literal-valued: `ExternalCase.FCStd` alone has 48 audit violations, uses a Spreadsheet instead of a VarSet, and attaches three sketches to feature faces. **Do not "fix" the legacy files incrementally.** The approved path (plan.md, once approved) is a clean rebuild in a new FCStd. Legacy files are reference-only until then.
 
-> Bootstrapped to the Commercial License standard on 2026-10-30 from a loose folder of Feb 2026 files. plan.md is a **draft awaiting approval**; intent.md is a **Claude-written draft awaiting Bradley's confirmation**.
+> Bootstrapped to the Commercial License standard on 2026-10-30 from a loose folder of Feb 2026 files. In plan.md, the **component-filler sections (Battery, PN532, MaTouch board + connector notches, K2R-01…K2R-09) were approved by Bradley on 2026-10-31**; the case rebuild itself is still awaiting approval. intent.md is a **Claude-written draft awaiting Bradley's confirmation**.
 
 ---
 
@@ -69,12 +69,6 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 
 ---
 
-## Params variables (summary)
-
-`Params.FCStd` holds `TopThickness` (11 mm, K2R-00) and the **Battery** group (K2R-01): BatteryL/W/T 44/34/10, BatteryEdgeRadiusInset 0.1, BatteryShelfLength/Height 6/5, BatteryWireLength 63 (from the solder point, plug included); all Bradley's caliper values. BatteryWireDia 2.0 (Claude's estimate) and BatConnW/H/L 6/4.5/6 (placeholder) are **not measured**. plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; PcbWidth/Length, PcbHoleSpanX/Y, PcbHoleDrill from the `.brd`; PcbStackHeight MEASURE), **Screen** (ScreenActiveW/H, ScreenActiveOffsetShort from spec), **Ports** (USB/button/connector/SD positions from the `.brd`), **Mounting** (StandoffHeight MEASURE, ScrewSize), **RFID** (Pn532* MEASURE, AntennaWallThick), **Sound** (Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Battery** (BatteryL/W/T MEASURE), **Clearance** (9 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
-
----
-
 ## How to verify your change didn't break parametric
 
 After any FreeCAD edit, before considering the task done:
@@ -82,12 +76,6 @@ After any FreeCAD edit, before considering the task done:
 ```bash
 python3 scripts/audit_parametric.py
 ```
-
-This script flags:
-- Sketches with 0 constraints
-- Sketches with dimensional constraints lacking expression bindings
-- Sketches attached to feature faces (DAG risk)
-- Params variables used nowhere (dead Params)
 
 The script is authoritative. If it reports violations, fix them via a `macros/*.FCMacro` change before saving or committing — never by direct coordinate edits or FCStd XML surgery.
 
@@ -124,6 +112,10 @@ No project-scoped memories yet. The bootstrap state is tracked in the user-level
 - **Bash commands whose text contains `.FCStd` are blocked by the guard hook, even if they only touch other files.** Edit docs that mention FCStd names with the Edit tool.
 - **`sketch.solve()` returns a success code (0 = solved), not the DoF.** Read `sk.DoF` / `sk.FullyConstrained` / `sk.RedundantConstraints` / `sk.ConflictingConstraints`. Treating `solve()==0` as "fully constrained" hid a DoF-2 sketch on 2026-10-31.
 - **A new document must be saved before it can hold `<<Params>>` expressions** ("Owner document not saved").
+- **TechDraw (K2R-09) crashed FreeCAD 1.1.4 on 2026-10-31.** `doc.removeObject()` on a DrawPage whose views were still being projected on a background thread → SIGSEGV in `TechDraw::DrawPage::unsetupObject` (crash report `~/Library/Logs/DiagnosticReports/freecad-2026-10-31-164028.ips`). **Never delete TechDraw objects from a script; reuse and update them.** Views compute asynchronously: wait until vertex sets are stable before referencing `VertexN`/`EdgeN`.
+- **The MCP bridge caps every call at ~30 s, `run_macro` AND `execute_python`** (a `timeout_ms` of 300000 was ignored on 2026-10-31). Keep each call short; split long work (e.g. TechDraw pages, one component per call) instead of raising timeouts. A timed-out call may leave FreeCAD busy: check `ps` before sending more.
+- **Bradley's TechDraw preference has Dimensions FontSize = 200 mm** (normal ≈ 3.5). Scripts set `dim.ViewObject.Fontsize` per dimension; the preference itself is untouched.
+- **`MaTouchBoard.FCStd` on disk does NOT yet contain the K2R-08 connector notches** (built, verified, then lost unsaved in the crash). Re-run K2R-08 before saving it.
 - **Prefer sketch arcs over PartDesign Fillets for plan-view corner radii.** A Fillet on `Pad` vertical edges lost its edge refs (`?EdgeN`) on the first Params-driven recompute (Pn532, 2026-10-31). The Battery fillets survived the same test, so this isn't universal. Always flex-test.
 - The legacy assembly uses the **A2plus** addon (`a2p_Version` props). New assembly work should use the built-in Assembly workbench; don't extend the A2plus doc.
 - Live FreeCAD is **1.1.4** (MCP_TOOLS_REFERENCE.md says 1.1.3 for its known-issue notes; those were not re-tested on 1.1.4).

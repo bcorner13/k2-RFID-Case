@@ -50,7 +50,14 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | BoardEnvelopeCornerRadius | Length | 3.0 mm | Board | **calipers (Bradley)**: plan-view corner radius of the assembled unit |
 | UsbUartPosY / UsbNativePosY | Length | +4.62 / +16.29 mm | Ports | brd: USB-C centres on the **+X long edge**, from board centre |
 | BtnResetPosY / BtnBootPosY | Length | −4.69 / −11.78 mm | Ports | brd: TS24CA side buttons, +X edge |
-| BatConnPosY / SpkConnPosY | Length | +28.30 / +37.39 mm | Ports | brd: JST-2P 2.0 (battery) and 1.25 mm 2P (speaker), +X edge, internal only |
+| BatSocketPosY / SpkSocketPosY | Length | +28.30 / +37.39 mm | Ports | brd: JST-2P 2.0 (battery) and 1.25 mm 2P (speaker), +X edge, internal only. (Renamed from BatConnPosY/SpkConnPosY: `BatConn*` is the battery's plug) |
+| UsbCNotchW / D / H | Length | 9.0 / 7.5 / 3.3 mm | Ports | **placeholder** (USB-C receptacle ≈ 8.94 × 7.35 × 3.26): notch width along edge / depth into the board / height down from the back face |
+| ButtonNotchW / D / H | Length | 4.0 / 3.0 / 3.5 mm | Ports | **placeholder**, TS24CA side buttons |
+| BatSocketNotchW / D / H | Length | 6.0 / 7.6 / 4.8 mm | Ports | **placeholder** (JST S2B-PH side-entry ≈ 6.0 × 7.6 × 4.75) |
+| SpkSocketNotchW / D / H | Length | 5.0 / 5.5 / 3.5 mm | Ports | **placeholder**, 1.25 mm 2P right-angle |
+| SdNotchW / D / H | Length | 12.0 / 3.0 / 2.0 mm | Ports | **placeholder**, microSD card slot |
+| MabeeNotchW / D / H | Length | 10.0 / 6.0 / 5.5 mm | Ports | **placeholder**, HY2.0-4P right-angle |
+| ConnNotchOverrun | Length | 1.0 mm | Ports | geometric: how far each notch sketch overshoots the slab edge so the cut is clean (not a fit clearance) |
 | SdSlotPosX | Length | −10.0 mm | Ports | brd: microSD on the **−Y short edge** (from the package's locating holes; verify) |
 | MabeePosX (I2C / GPIO) | Length | −1.16 / −14.27 mm | Ports | brd: J1/J2 HY2.0-4P right-angle on the **+Y short edge**, internal only |
 | StandoffHeight | Length | MEASURE | Mounting | must clear the tallest back-side component; the prototype's 8 mm male-female standoffs were chosen for the retired Waveshare board |
@@ -158,8 +165,16 @@ The source file breaks hard rules 1 and 3, so the copy is repaired as follows:
 2. `K2R-06-board_component.FCMacro`: Body `MaTouchBoard`; Sketch `BoardOutline` on XY_Plane = rounded rectangle
    (BoardEnvelopeW × BoardEnvelopeL, R BoardEnvelopeCornerRadius, sketch arcs) + 4 circles Ø PcbHoleDrill at
    (±PcbHoleSpanX/2, ±PcbHoleSpanY/2) → Pad `Slab` BoardEnvelopeT (+Z), so the holes go through.
-   Connector notches/stubs are not modelled.
 3. Result: one solid, 68 × 105 × 14, centred on X/Y, Z 0…14, 4 through-holes.
+4. Connector notches (Bradley 2026-10-31: "notches in the slab", all 9 connectors, placeholder sizes):
+   `K2R-07-board_connector_params.FCMacro` adds the Ports rows (positions from the .brd, sizes placeholders).
+   `K2R-08-board_connector_notches.FCMacro`: Datum `BackFacePlane` = XY offset BoardEnvelopeT. One sketch + Pocket per
+   connector type (UsbC ×2, Button ×2, BatSocket, SpkSocket on +X; Sd on −Y; Mabee ×2 on +Y). Each notch is a
+   rectangle Wn wide along the edge, from Dn inside the edge to ConnNotchOverrun outside it, pocketed Hn down from
+   the back face. Centres use signed DistanceX/Y bound to the .brd positions.
+   **Orientation (inferred from photo IMG_0832 + .brd, not measured):** .brd X/Y are kept, so the connector/back-plate
+   side is **+Z (Z = BoardEnvelopeT)** and the screen is Z 0. All notches start at the back face; the real connector
+   Z positions within the stack are not modelled.
 
 **Battery** result: one solid, a rough filler to build the case around (not a technical drawing). Cell 34 × 44 × 10, shelf to
    Y −28, wire + plug out the −X side to X −63 (46 mm past the cell's side) with the defaults.
