@@ -1,0 +1,61 @@
+# K2R-00-bootstrap_params.FCMacro
+#
+# Creates (or tops up) k2-RFID-Case/Params.FCStd: a VarSet-only document holding every
+# parametric variable for this project. Idempotent: existing properties are never
+# overwritten, so re-running after you have tuned values is safe.
+#
+# Seeds ONLY values that already exist in the legacy model, so nothing is invented before
+# plan.md is approved:
+#   TopThickness  <- ExternalCase.FCStd Spreadsheet.B1 (alias TopThickness) = 11 mm
+# The rest of the Params listed in plan.md are added by later K2R-NN macros once the plan
+# is approved.
+#
+# Saves Params.FCStd to the project root. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+# (name, type, group, default, doc)
+SEED = [
+    ("TopThickness", "App::PropertyLength", "Geometry", 11.0,
+     "Top shell pad thickness (migrated from ExternalCase Spreadsheet.TopThickness)"),
+]
+
+# <<Params>> resolves by document name. Refuse if another project's Params is open,
+# or cross-doc expressions would bind to the wrong file.
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if os.path.exists(PARAMS_PATH):
+        doc = App.openDocument(PARAMS_PATH)
+    else:
+        doc = App.newDocument("Params")
+        doc.saveAs(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    vs = doc.addObject("App::VarSet", "VarSet")
+
+added, skipped = [], []
+for name, ptype, group, default, docstr in SEED:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, group, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-00: Params.FCStd at {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")

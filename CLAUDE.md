@@ -1,0 +1,113 @@
+# Project rules — k2-RFID-Case
+
+This project predates the standards. Everything modelled in Feb 2026 is literal-valued: `ExternalCase.FCStd` alone has 48 audit violations, uses a Spreadsheet instead of a VarSet, and attaches three sketches to feature faces. **Do not "fix" the legacy files incrementally.** The approved path (plan.md, once approved) is a clean rebuild in a new FCStd. Legacy files are reference-only until then.
+
+> Bootstrapped to the Commercial License standard on 2026-10-30 from a loose folder of Feb 2026 files. plan.md is a **draft awaiting approval**; intent.md is a **Claude-written draft awaiting Bradley's confirmation**.
+
+---
+
+## Hard rules (this project)
+
+1. **Everything parametric.** The worst offenders are `ExternalCase.FCStd` (`TopOutline`/Sketch001 alone has 22 unbound dims) and both Hex-Standoff part files (all literals). The only bound values in the whole project are three expressions on `<<Spreadsheet>>.TopThickness` inside ExternalCase. New geometry binds to `<<Params>>#VarSet.*` from the first constraint.
+
+2. **No fixing geometry by editing raw sketch coordinates.** No prior incident in this project; rule applies preventively.
+
+3. **Attach sketches to datum planes, not feature faces.** No DAG incident has been observed yet, but the risk is live. The audit flags `ExternalCase`: `ScreenCutout`/Sketch002 and `ScreenPath`/Sketch005 → `Top.Face13` (internal name Pad001), `Label`/Sketch008 → `Pocket.Face5`; plus `Hex-Standoff-M3-8mm`: `Female`/Sketch002 → `Pad001.Face5`. Don't add more; the rebuild uses datums only.
+
+4. **Clearance concepts stay decoupled.** Planned (plan.md; none exist in a VarSet yet):
+   - `BoardPocketClearance`: ESP32-S3 PCB/LCD edge ↔ bottom-tray inner wall
+   - `ScreenOpeningClearance`: LCD glass edge ↔ top-bezel opening
+   - `ShellLipClearance`: top-bezel lip ↔ bottom-tray groove
+   - `BoltHoleClearance`: M3 screw ↔ boss through-hole
+   - `PortCutoutClearance`: USB-C plug overmold ↔ side cutout
+
+---
+
+## Assembly architecture
+
+- **Electronics:** Waveshare **ESP32-S3-Touch-LCD-4.3**. Vendor STEP is in `cad_files/esp32-s3-touch-lcd-4_3.stp`; it's imported into `K2-RFID-Case-v0.0.FCStd` as `ESP32-S3-TOUCH-LCD-4_3_ASM` (5,758 objects, mostly imported App::Parts). Envelope measured from the STEP bbox: **106.1 × 68.3 × 16.9 mm**.
+- **Mounting:** the board sits **on 4× M3 × 8 mm male-female hex standoffs** at its corner holes, ≈ **98.0 × 60.0 mm** hole span (from the standoff placements in the A2plus assembly).
+- **Enclosure (per reference renders `images/*.PNG`):** handheld, screen facing up. A **bottom tray** holds the standoffs and board; a **top bezel** closes over it, exposes the display, and is screwed down (two visible screw bosses at the top end in the renders). The body narrows into a **grip**, then widens into a **foot/head** at the bottom (presumed RFID antenna / battery, still undecided, see intent.md open questions).
+- **Legacy ExternalCase layout:** `Body` = 106 × 68 × 22 tray shell (Pad + Thickness), sized to the board. `Top001` = top piece with a screen cutout (SubtractivePipe `ScreenFrame`), a label pocket and fillets. **Top001's BoundBox spans Y −204 … 64**, much larger than the board, so there's probably stray or extended geometry (`TopPlane` length 250 mm). Not yet investigated.
+
+---
+
+## Files in this project
+
+| File | Role | Depends on | Status |
+|---|---|---|---|
+| `Params.FCStd` | VarSet: all parametric variables | — | ❌ **Not created yet.** Run `macros/K2R-00-bootstrap_params.FCMacro` |
+| `K2-RFID-Case.FCStd` | **A2plus** assembly: 4 standoffs + board | `./Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `./K2-RFID-Case-v0.0.FCStd` (relative `sourceFile` paths) | ✅ audit OK (no sketches); reference only |
+| `K2-RFID-Case-v0.0.FCStd` | Imported vendor STEP of the board | — | ✅ audit OK; reference only |
+| `ExternalCase.FCStd` | Legacy enclosure attempt (Feb 2026) | own Spreadsheet | ⚠️ 48 audit issues + 3 DAG risks; reference only |
+| `Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd` | Standoff part used by the assembly | — | ⚠️ 8 issues; vendor-style part, reference only |
+| `Hex-Standoff-M3-15mm-Male-Female.fcstd` | Alternate standoff (unused by assembly) | — | ⚠️ 12 issues; reference only |
+| `cube_test.FCStd` / `.3mf` | **Unrelated**: a "byLisaC / UniqueCreations" vase test. A copy also lives in `SupportGenerator/test_1/` | — | ⚠️ 25 issues; **not committed**, pending Bradley's decision to remove |
+
+**Notes:**
+- **Do not rename or move the A2plus source FCStds** (`Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `K2-RFID-Case-v0.0.FCStd`). The assembly references them by relative path; the awkward double extension is load-bearing. If renaming is ever needed, use FreeCAD Save-As and re-point the A2plus `sourceFile`.
+- ExternalCase's five `Image::ImagePlane` reference images are **embedded** in the FCStd (they resolve to FreeCAD's cache dir), so moving the PNGs into `images/` did not break them.
+- `K2-RFID-Case-v0.0.FCStd` is heavy: opening all project docs in one `execute_python` call exceeds the bridge's ~40 s XML-RPC timeout. Open docs in one call, inspect in later calls.
+
+---
+
+## Params variables (summary)
+
+`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md lists ~25 planned variables in groups **Board** (BoardLength/Width/StackHeight, BoardHoleSpanX/Y), **Mounting** (StandoffHeight, StandoffAcrossFlats), **Shell** (WallThick, FloorThick, TopThickness, BezelLip, CornerRadius, EdgeFillet, ShellLipHeight/Width), **Screen** (ScreenActiveW/H), **Clearance** (5 per-interface Params above), **Grip/Foot** (TBD). They get added by later `K2R-NN` macros once plan.md is approved.
+
+---
+
+## How to verify your change didn't break parametric
+
+After any FreeCAD edit, before considering the task done:
+
+```bash
+python3 scripts/audit_parametric.py
+```
+
+This script flags:
+- Sketches with 0 constraints
+- Sketches with dimensional constraints lacking expression bindings
+- Sketches attached to feature faces (DAG risk)
+- Params variables used nowhere (dead Params)
+
+The script is authoritative. If it reports violations, fix them via a `macros/*.FCMacro` change before saving or committing — never by direct coordinate edits or FCStd XML surgery.
+
+**Baseline 2026-10-30: 93 issues, all in legacy reference files** (ExternalCase 48, Hex-Standoff-15mm 12, Hex-Standoff-8mm 8, cube_test 25). These are known debt, not regressions. Treat a *new* issue in any file, or any issue in `RFIDCase.FCStd`/`Params.FCStd`, as a failure. No other exemptions.
+
+This project's `scripts/audit_parametric.py` is the SupportGenerator copy (all three known enum/property bug fixes + `require_laptop`) plus two fixes made here: `PartDesign::Hole` added to the feature-type loop (the upstream Diameter/Depth fix never ran, because Hole wasn't in the type list), and a case-insensitive `.fcstd` match (the lowercase `Hex-Standoff-M3-15mm-Male-Female.fcstd` was silently skipped). Known blind spots still remain: Thickness/SubtractivePipe values, Placement, AttachmentOffset.
+
+---
+
+## Memory files (deeper context)
+
+`~/.claude/projects/-Users-bradleycorner-Documents-3dPrinting-Commercial-License-k2-RFID-Case/memory/MEMORY.md` indexes the persistent memories for this project. If you're unsure *why* a rule exists, read those files first — they trace each rule to a concrete past incident.
+
+No project-scoped memories yet. The bootstrap state is tracked in the user-level memory `project_k2rfidcase_state.md`.
+
+---
+
+## Workflow notes
+
+**Invariant (apply to every FreeCAD project — do not edit):**
+
+- **Inspect/edit FreeCAD models via the MCP bridge — never with shell tools.** Do **not** `unzip`/`grep`/`cat`/`sed`/`strings`/etc. a `.FCStd`. Use the FreeCAD Robust MCP server: `get_connection_status` first, then `open_document`, `list_objects`, `inspect_object`, `execute_python`, and macros. This is **enforced** by a PreToolUse hook in `.claude/settings.json` (copied from the root `settings.template.json` during bootstrap) — raw shell access to `.FCStd` is blocked. Only fall back to read-only `unzip` if the MCP bridge is genuinely unreachable, and ask the user first.
+- **MCP server auto-starts with FreeCAD.** If an `mcp__freecad__*` call fails, the right interpretation is "FreeCAD isn't running" — ask whether to launch it. Do **not** silently fall back to `unzip` + XML parsing, and do **not** retry the same MCP call.
+- **Write changes as `macros/*.FCMacro` files**, not direct XML edits. Reasons: reviewable, re-runnable, idempotent-friendly, uses FreeCAD's own serialization.
+- **Cross-document expressions**: use the canonical form `<<Params>>#VarSet.VarName`. The shorter `<<Params>>.VarName` form sometimes fails with "Params not found."
+- **Run `python3 scripts/audit_parametric.py` before committing.** If it reports violations, fix via macro, not by editing FCStd XML.
+- **Stop means stop; only Bradley's laptop counts.** If the laptop's FreeCAD or MCP bridge is unreachable, the plan isn't approved, or required files are missing, the task is **blocked**: report it with the evidence and end the turn. Do not install, download, or run any other FreeCAD, MCP server, VM, sandbox, or headless instance, or take any other route to the result not described here, including routes this file doesn't mention. Every validation run (FreeCAD checks, sweeps, audit) calls `require_laptop()` from `scripts/test_env_guard.py` first and quotes its banner. A result without a `TEST ENVIRONMENT VERIFIED` banner is **invalid**, not partial evidence, and must never be reported as passing. Never edit, stub, or bypass the guard, and never run `--enroll`; only Bradley enrolls the machine.
+
+**Project-specific:**
+
+- **`Params` name collision:** other projects (e.g. SupportGenerator) also have a doc named `Params`. `<<Params>>` resolves by document name, so **close any other project's Params before opening this one's.** `K2R-00` refuses to run if a foreign Params is open.
+- Macros use the prefix **`K2R-NN-`** and are symlinked into `~/Library/Application Support/FreeCAD/v1-1/Macro/`.
+- The legacy assembly uses the **A2plus** addon (`a2p_Version` props). New assembly work should use the built-in Assembly workbench; don't extend the A2plus doc.
+- Live FreeCAD is **1.1.4** (MCP_TOOLS_REFERENCE.md says 1.1.3 for its known-issue notes; those were not re-tested on 1.1.4).
+- `cad_files/` holds downloaded non-FreeCAD reference geometry (board STEP, standoff STEP).
+
+---
+
+## Print profile
+
+**No successful test print yet — profile TBD.**
