@@ -7,9 +7,13 @@ runs on a **Makerfabs MaTouch ESP32-S3 4.3" V3.1**; the Waveshare board modelled
 FCStd was retired on 2026-03-10. The enclosure houses **three modules**: display/MCU board,
 PN532 RFID card, and a sound chip + speaker.
 
-**Blocked on measurements** (intent.md open questions 1–3): MaTouch PCB outline, hole pattern and
-component heights; PN532 module dimensions; sound module + speaker dimensions. Every `MEASURE` row
-below must be filled before modelling starts.
+The photo `images/hardware-prototype-2026-10-30.jpeg` shows **four** parts: display board, PN532,
+oval speaker, and a **LiPo pouch battery**. No separate amp board is visible.
+
+**Blocked on measurements** (intent.md open questions 1–4): MaTouch PCB outline, hole pattern and
+component heights (Bradley is looking for the manufacturer's model; if it's an STL, import it with
+`import_stl` and measure via the Mesh workbench); PN532, speaker and battery dimensions. Every
+`MEASURE` row below must be filled before modelling starts.
 
 Strategy: **rebuild.** Every legacy model (A2plus assembly, `K2-RFID-Case-v0.0`, `ExternalCase`) is
 built around the wrong board, and ExternalCase also has 48 audit issues and face-attached sketches.
@@ -39,8 +43,9 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | Pn532BoardL / W / T | Length | MEASURE | RFID | PN532 module outline (Elechouse V3 ≈ 42.7 × 40.4; verify) |
 | Pn532HoleSpanX / Y | Length | MEASURE | RFID | PN532 mounting holes |
 | AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
-| SoundBoardL / W / T | Length | MEASURE | Sound | sound-chip module outline |
-| SpeakerDia / SpeakerDepth | Length | MEASURE | Sound | speaker body |
+| SoundBoardL / W / T | Length | MEASURE | Sound | separate amp board, **only if one exists** (photo shows none) |
+| SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | MEASURE | Sound | oval speaker: flat flange outline + body depth (photo) |
+| BatteryL / BatteryW / BatteryT | Length | MEASURE | Battery | LiPo pouch cell (photo); allow ~10% swell in T |
 | GrilleSlotW / GrilleSlotPitch / GrilleSlotCount | Length/Integer | 1.5 mm / 3.0 mm / 6 | Sound | speaker grille |
 | WallThick | Length | 2.4 mm | Shell | side wall (CAD_STANDARDS 2–3 mm) |
 | FloorThick | Length | 2.4 mm | Shell | bottom tray floor |
@@ -59,7 +64,8 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | SdCutoutClearance | Length | 0.5 mm | Clearance | microSD card ↔ slot cutout |
 | Pn532PocketClearance | Length | 0.3 mm | Clearance | PN532 board ↔ its pocket |
 | SoundBoardPocketClearance | Length | 0.3 mm | Clearance | sound module ↔ its pocket |
-| SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker body ↔ its ring (press fit) |
+| SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker flange ↔ its seat (press fit) |
+| BatteryPocketClearance | Length | 0.5 mm | Clearance | LiPo cell ↔ its bay (loose; pouch cells swell) |
 
 One clearance Param per mating interface. None is reused (global rule 4).
 
@@ -74,7 +80,8 @@ One clearance Param per mating interface. None is reused (global rule 4).
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
 5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
 6. Foot: Sketch `Pn532Seat` → bosses/ribs holding the PN532 with its antenna AntennaWallThick from the outer face
-7. Sketch `SoundSeat` → bosses for the sound module; `SpeakerRing` + `Grille` (slots patterned with `linear_pattern`)
+7. Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`); amp-board bosses only if a separate board exists
+7b. Sketch `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector
 8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
 9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket
 10. Fillets: EdgeFillet

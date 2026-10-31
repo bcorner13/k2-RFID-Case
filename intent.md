@@ -22,13 +22,19 @@ display/hardware"), as wired in the working prototype:
   *Replaces the Waveshare ESP32-S3-Touch-LCD-4.3 (retired 2026-03-10: CH422G/PN532 I2C collision).
   All Feb 2026 CAD in this folder models the Waveshare board.*
 * **RFID card:** PN532 module on the Mabee I2C port (HY2.0-4P / Grove cable). DIP switch S1=ON, S2=OFF (I2C mode).
-* **Sound chip:** separate audio module + speaker. Exact part **unconfirmed**: the firmware
-  (`include/ui/ui_sound.h`) cites an I2S amp such as a MAX98357A on the Mabee GPIO port
-  (DIN=GPIO19, BCLK=GPIO20, LRCLK=GPIO2), but no part number is recorded anywhere.
-  The speaker needs a grille.
+* **Sound:** oval speaker with a flat rounded-rectangle mounting flange, on a twisted red/black
+  lead (photo). **No separate amp board is visible in the photo**, so the "sound chip" may be the
+  V3.1's onboard speaker driver (SPK connector). The firmware (`include/ui/ui_sound.h`) mentions
+  an external I2S amp such as a MAX98357A only as an option. Confirm. Needs a grille.
+* **Battery (seen in the photo, not in the firmware docs):** LiPo pouch cell with a 2-pin
+  connector. The Makerfabs wiki lists USB 5 V power only, which may describe an older board
+  revision. Confirm whether the V3.1 has a battery connector/charger.
+
+Reference photo: `images/hardware-prototype-2026-10-30.jpeg` (location metadata stripped).
+Manufacturer 3D model: Bradley is looking for one (2026-10-30). Prefer STEP over STL.
 * **Ports/controls to keep reachable:** 2× USB-C (UART: flash/monitor/power; native USB), microSD
   slot, Flash and Reset buttons.
-* **Power:** USB-C 5 V. The MaTouch has no battery charger.
+* **Power:** USB-C 5 V, plus the LiPo cell below (charging path unconfirmed).
 
 Constraints:
 
@@ -42,10 +48,10 @@ Constraints:
 
 Open questions for Bradley:
 
-1. **MaTouch PCB outline, mounting-hole pattern and component heights:** no drawing or STEP in
-   either repo. Calipers, or a Makerfabs STEP if one exists?
+1. **MaTouch PCB outline, mounting-hole pattern and component heights:** no drawing or model in
+   either repo. Bradley is looking for the manufacturer's STL/STEP; calipers are the fallback.
 2. **Which PN532 module** (e.g. Elechouse V3 red board ~43 × 41 mm) and where should the antenna sit:
    in the foot, or behind the board?
-3. **Sound chip part number + speaker size** (MAX98357A breakout? speaker diameter/depth?).
-4. USB-only, or add a battery pack (would need a charger board, since the MaTouch has none)?
+3. **Sound:** onboard driver, or a separate amp board? Speaker outline and depth?
+4. **Battery:** cell size/capacity, and how it charges (onboard connector on V3.1, or a separate charger board)?
 5. Should the native-USB port, microSD and buttons be open cutouts, or covered (pin-hole for Reset)?
