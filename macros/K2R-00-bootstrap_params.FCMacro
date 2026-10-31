@@ -15,7 +15,11 @@
 import os
 import FreeCAD as App
 
-PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
 PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
 
 # (name, type, group, default, doc)

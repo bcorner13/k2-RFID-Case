@@ -1,0 +1,265 @@
+# K2R-02-battery_component.FCMacro
+#
+# Builds the rough battery component (plan.md "Component placeholders" -> Battery.FCStd).
+# Requires Params.FCStd with the Battery group (K2R-00, then K2R-01).
+#
+# 1. If k2-RFID-Case/Battery.FCStd doesn't exist yet, Save-As copies
+#    ~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd into the project (the original
+#    is NOT modified), then reopens the copy so its document name is "Battery".
+# 2. Repairs the copied model:
+#    - rebinds every value from the local VarSet to <<Params>>#VarSet, then deletes the local VarSet
+#    - re-attaches DatumPlane (-> ShelfBasePlane) and Sketch001 from Fillet.Face1 to a datum on XZ_Plane
+#    - binds the shelf length/height/position
+#    - picks the Fillet / Fillet001 edges geometrically instead of by edge number
+# 3. Adds the wire (round bundle, from the solder point at X 0 out the -X side) and the JST plug.
+#
+# Idempotent: re-running re-binds, wipes and re-adds sketch geometry/constraints, and reuses
+# existing objects. Does NOT save the battery document (save after review).
+
+import os
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "Battery.FCStd")
+SOURCE = os.path.expanduser("~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd")
+P = "<<Params>>#VarSet."
+TOL = 1e-6
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+# ---- Params sanity -------------------------------------------------------------------
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+NEED = ["BatteryL", "BatteryW", "BatteryT", "BatteryEdgeRadiusInset", "BatteryShelfLength",
+        "BatteryShelfHeight", "BatteryWireLength", "BatteryWireDia",
+        "BatConnW", "BatConnH", "BatConnL"]
+missing = [n for n in NEED if n not in pvs.PropertiesList]
+if missing:
+    raise RuntimeError(f"Params VarSet is missing {missing}. Run K2R-01 first.")
+pv = {n: getattr(pvs, n).Value for n in NEED}
+
+# ---- Get the project copy -------------------------------------------------------------
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    if os.path.exists(TARGET):
+        doc = App.openDocument(TARGET)
+    else:
+        src = None
+        for d in App.listDocuments().values():
+            if rp(d.FileName) == rp(SOURCE):
+                src = d
+        if src is None:
+            src = App.openDocument(SOURCE)
+        if any("Touched" in o.State for o in src.Objects):
+            raise RuntimeError("Source Battery.FCStd has unsaved changes; save or revert it first.")
+        src.saveAs(TARGET)          # writes the copy; original file on disk untouched
+        App.closeDocument(src.Name)
+        doc = App.openDocument(TARGET)
+
+body = doc.getObject("Body")
+xz = [o for o in body.Origin.OriginFeatures if o.Role == "XZ_Plane"][0]
+
+
+def bind(obj, path, expr):
+    obj.setExpression(path, expr)
+
+
+def check(sk, idx, ctype):
+    c = sk.Constraints[idx]
+    if c.Type != ctype:
+        raise RuntimeError(f"{sk.Name}.Constraints[{idx}] is {c.Type}, expected {ctype}; "
+                           "source sketch changed, update this macro.")
+
+
+def clear_exprs(obj):
+    for path, _ in list(obj.ExpressionEngine):
+        obj.setExpression(path, None)
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+def datum_on_xz(name, offset_expr):
+    dp = get_or_new("PartDesign::Plane", name)
+    dp.AttachmentSupport = [(xz, "")]
+    dp.MapMode = "FlatFace"
+    bind(dp, "AttachmentOffset.Base.z", offset_expr)   # XZ_Plane normal is -Y
+    return dp
+
+
+# ---- 2a. Cell: rebind to Params ---------------------------------------------------------
+sk = doc.getObject("Sketch")
+check(sk, 10, "DistanceY"); check(sk, 11, "DistanceX")
+bind(sk, "Constraints[10]", P + "BatteryL")
+bind(sk, "Constraints[11]", P + "BatteryW")
+bind(doc.getObject("Pad"), "Length", P + "BatteryT")
+RADIUS = f"{P}BatteryT / 2 - {P}BatteryEdgeRadiusInset"
+bind(doc.getObject("Fillet"), "Radius", RADIUS)
+
+# ---- 2b/c. Shelf: datum on XZ, sketch re-attached, bound ---------------------------------
+shelf_dp = doc.getObject("DatumPlane")
+shelf_dp.Label = "ShelfBasePlane"
+shelf_dp = datum_on_xz("DatumPlane", f"{P}BatteryL / 2")
+sk1 = doc.getObject("Sketch001")
+sk1.AttachmentSupport = [(shelf_dp, "")]
+sk1.MapMode = "FlatFace"
+check(sk1, 8, "DistanceX"); check(sk1, 9, "DistanceY"); check(sk1, 10, "Distance")
+bind(sk1, "Constraints[8]", P + "BatteryW")
+bind(sk1, "Constraints[9]", P + "BatteryShelfHeight")
+bind(sk1, "Constraints[10]", f"{P}BatteryT - {P}BatteryShelfHeight")
+bind(doc.getObject("Pad001"), "Length", P + "BatteryShelfLength")
+f1 = doc.getObject("Fillet001")
+bind(f1, "Radius", RADIUS)
+
+# Drop the local VarSet once nothing references it
+doc.recompute()
+lvs = doc.getObject("VarSet")
+if lvs is not None:
+    users = [o.Name for o in lvs.InList]
+    if users:
+        raise RuntimeError(f"Local VarSet still referenced by {users}")
+    doc.removeObject("VarSet")
+
+
+# ---- 2d. Fillet edges by geometry --------------------------------------------------------
+def y_edges(shape, xabs, z=None, ymin=None, ymax=None):
+    names = []
+    for i, e in enumerate(shape.Edges, 1):
+        if e.Curve.__class__.__name__ != "Line":
+            continue
+        a, b = e.Vertexes[0].Point, e.Vertexes[-1].Point
+        if abs(a.x - b.x) > TOL or abs(a.z - b.z) > TOL or abs(a.y - b.y) < TOL:
+            continue
+        if abs(abs(a.x) - xabs) > TOL:
+            continue
+        if z is not None and abs(a.z - z) > TOL:
+            continue
+        if ymin is not None and (min(a.y, b.y) < ymin - TOL or max(a.y, b.y) > ymax + TOL):
+            continue
+        names.append(f"Edge{i}")
+    return names
+
+W2, L2, T = pv["BatteryW"] / 2, pv["BatteryL"] / 2, pv["BatteryT"]
+fil = doc.getObject("Fillet")
+e0 = y_edges(doc.getObject("Pad").Shape, W2)
+if len(e0) != 4:
+    raise RuntimeError(f"Fillet: expected 4 long edges on Pad, found {e0}")
+fil.Base = (doc.getObject("Pad"), e0)
+doc.recompute()
+e1 = y_edges(doc.getObject("Pad001").Shape, W2, z=T,
+             ymin=-(L2 + pv["BatteryShelfLength"]), ymax=-L2)
+if len(e1) != 2:
+    raise RuntimeError(f"Fillet001: expected 2 shelf top edges on Pad001, found {e1}")
+f1.Base = (doc.getObject("Pad001"), e1)
+doc.recompute()
+
+# ---- 2e. Wire ----------------------------------------------------------------------------
+# Bradley (2026-10-31, photo IMG_0828): the wires are soldered to the middle of the shelf PCB,
+# run along the shelf and exit the tape on the LEFT side (shelf end facing you, top up = -X).
+# BatteryWireLength (plug included) is measured from roughly the solder point. Rough filler:
+# modelled as one straight bundle from X 0 along -X, centred on the shelf (mid-length,
+# mid-height), with the plug on the end.
+# YZ_Plane: normal +X, sketch x = +Y, sketch y = +Z, so the pads use Reversed=True (-X).
+if doc.getObject("Wire") is None:
+    body.Tip = f1
+yz = [o for o in body.Origin.OriginFeatures if o.Role == "YZ_Plane"][0]
+wire_y = f"{P}BatteryL / 2 + {P}BatteryShelfLength / 2"        # distance in -Y
+wire_z = f"{P}BatteryT - {P}BatteryShelfHeight / 2"
+yc = -(pv["BatteryL"] / 2 + pv["BatteryShelfLength"] / 2)
+zc = T - pv["BatteryShelfHeight"] / 2
+
+wsk = get_or_new("Sketcher::SketchObject", "WireProfile")
+wsk.AttachmentSupport = [(yz, "")]       # solder point is at X 0, so the origin plane is exact
+wsk.MapMode = "FlatFace"
+clear_exprs(wsk)
+wsk.deleteAllGeometry()
+wsk.addGeometry(Part.Circle(App.Vector(yc, zc, 0), App.Vector(0, 0, 1),
+                            pv["BatteryWireDia"] / 2), False)
+c = wsk.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, -1, 1, -yc))   # root.x - centre.x
+bind(wsk, f"Constraints[{c}]", wire_y)
+c = wsk.addConstraint(Sketcher.Constraint("DistanceY", -1, 1, 0, 3, zc))
+bind(wsk, f"Constraints[{c}]", wire_z)
+c = wsk.addConstraint(Sketcher.Constraint("Diameter", 0, pv["BatteryWireDia"]))
+bind(wsk, f"Constraints[{c}]", P + "BatteryWireDia")
+wpad = get_or_new("PartDesign::Pad", "Wire")
+wpad.Profile = wsk
+wpad.Type = "Length"
+wpad.Reversed = True
+bind(wpad, "Length", f"{P}BatteryWireLength - {P}BatConnL")
+if doc.getObject("WireExitPlane") is not None:     # superseded by YZ_Plane (rev 2)
+    doc.removeObject("WireExitPlane")
+doc.recompute()
+
+# ---- 2f. Plug ----------------------------------------------------------------------------
+plug_dp = get_or_new("PartDesign::Plane", "PlugBasePlane")
+plug_dp.AttachmentSupport = [(yz, "")]
+plug_dp.MapMode = "FlatFace"
+plug_dp.setExpression(".AttachmentOffset.Base.z", None)
+bind(plug_dp, "AttachmentOffset.Base.z", f"-({P}BatteryWireLength - {P}BatConnL)")
+psk = get_or_new("Sketcher::SketchObject", "PlugProfile")
+psk.AttachmentSupport = [(plug_dp, "")]
+psk.MapMode = "FlatFace"
+clear_exprs(psk)
+psk.deleteAllGeometry()
+w2, h2 = pv["BatConnW"] / 2, pv["BatConnH"] / 2
+pts = [App.Vector(yc - w2, zc - h2, 0), App.Vector(yc + w2, zc - h2, 0),
+       App.Vector(yc + w2, zc + h2, 0), App.Vector(yc - w2, zc + h2, 0)]
+for i in range(4):
+    psk.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]), False)
+psk.addGeometry(Part.Point(App.Vector(yc, zc, 0)), True)      # construction centre
+for i in range(4):
+    psk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 4, 1))
+psk.addConstraint(Sketcher.Constraint("Horizontal", 0))
+psk.addConstraint(Sketcher.Constraint("Horizontal", 2))
+psk.addConstraint(Sketcher.Constraint("Vertical", 1))
+psk.addConstraint(Sketcher.Constraint("Vertical", 3))
+psk.addConstraint(Sketcher.Constraint("Symmetric", 0, 1, 2, 1, 4, 1))
+c = psk.addConstraint(Sketcher.Constraint("DistanceX", 4, 1, -1, 1, -yc))
+bind(psk, f"Constraints[{c}]", wire_y)
+c = psk.addConstraint(Sketcher.Constraint("DistanceY", -1, 1, 4, 1, zc))
+bind(psk, f"Constraints[{c}]", wire_z)
+c = psk.addConstraint(Sketcher.Constraint("DistanceX", 0, 1, 0, 2, pv["BatConnW"]))
+bind(psk, f"Constraints[{c}]", P + "BatConnW")
+c = psk.addConstraint(Sketcher.Constraint("DistanceY", 1, 1, 1, 2, pv["BatConnH"]))
+bind(psk, f"Constraints[{c}]", P + "BatConnH")
+ppad = get_or_new("PartDesign::Pad", "Plug")
+ppad.Profile = psk
+ppad.Type = "Length"
+ppad.Reversed = True
+bind(ppad, "Length", P + "BatConnL")
+
+body.Tip = ppad
+for o in body.Group:
+    if hasattr(o, "Visibility") and o.isDerivedFrom("PartDesign::Feature"):
+        o.Visibility = (o is ppad)
+doc.recompute()
+
+bb = body.Shape.BoundBox
+App.Console.PrintMessage(
+    f"K2R-02: {doc.FileName}\n  BoundBox X {bb.XMin:.2f}..{bb.XMax:.2f} "
+    f"Y {bb.YMin:.2f}..{bb.YMax:.2f} Z {bb.ZMin:.2f}..{bb.ZMax:.2f}\n"
+    f"  solids={len(body.Shape.Solids)} valid={body.Shape.isValid()}  (not saved)\n")

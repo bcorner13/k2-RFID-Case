@@ -57,7 +57,13 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | Pn532HoleSpanX / Y | Length | MEASURE | RFID | PN532 mounting holes |
 | AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
 | SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | MEASURE | Sound | oval speaker: flat flange outline + body depth (photo) |
-| BatteryL / BatteryW / BatteryT | Length | MEASURE | Battery | LiPo pouch cell (photo); allow ~10% swell in T |
+| BatteryL / BatteryW / BatteryT | Length | 44.0 / 34.0 / 10.0 mm | Battery | calipers (Bradley, in `k2-rfid-cyd/docs/hardware/Battery.FCStd` VarSet `Length`/`Width`/`Thickness`); allow ~10% swell in T |
+| BatteryEdgeRadiusInset | Length | 0.1 mm | Battery | Bradley's value (source file's `BatteryRadius` = Thickness/2 − 0.1): edge fillet radius = BatteryT/2 − this |
+| BatteryShelfLength | Length | 6.0 mm | Battery | calipers (Bradley): "electronics shelf" (protection-PCB lip) sticking out of the −Y end |
+| BatteryShelfHeight | Length | 5.0 mm | Battery | calipers (Bradley; source file had it as Thickness/2): shelf sits flush with the top face |
+| BatteryWireLength | Length | 63.0 mm | Battery | Bradley: from the shelf end face to the plug tip, **plug included** |
+| BatteryWireDia | Length | 2.0 mm | Battery | **Claude's estimate, not measured.** Red+black pair modelled as one round bundle |
+| BatConnW / BatConnH / BatConnL | Length | 6.0 / 4.5 / 6.0 mm | Battery | JST-PH 2P plug housing. **Placeholder, typical values chosen by Claude; Bradley approved using them for now (2026-10-31).** Replace with caliper values |
 | GrilleSlotW / GrilleSlotPitch / GrilleSlotCount | Length/Integer | 1.5 mm / 3.0 mm / 6 | Sound | speaker grille |
 | WallThick | Length | 2.4 mm | Shell | side wall (CAD_STANDARDS 2–3 mm) |
 | FloorThick | Length | 2.4 mm | Shell | bottom tray floor |
@@ -107,6 +113,34 @@ One clearance Param per mating interface. None is reused (global rule 4).
 
 Speaker and PN532 placement (foot vs. behind the board) is decided by intent Q2/Q3 and may move features between Bodies.
 
+### Component placeholders (rough models of the parts to be housed; not printed)
+
+Used for fit checks (VALIDATION 4) and to size the bays. One FCStd per component at the project root,
+bound to the same `<<Params>>#VarSet` rows the case uses, so the bay and the part can't drift apart.
+
+**`Battery.FCStd`**: copied (FreeCAD Save-As, after approval) from
+`~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd`. The original is left untouched.
+The source file breaks hard rules 1 and 3, so the copy is repaired as follows:
+1. `K2R-01-battery_params.FCMacro` adds the Battery rows above to `Params.FCStd` (runs after K2R-00).
+2. `K2R-02-battery_component.FCMacro` operates on the copy, idempotently:
+   a. Rebind `Sketch` (Length/Width), `Pad.Length`, and both fillet radii from the local `VarSet.*` to `<<Params>>#VarSet.*`,
+      then delete the local VarSet.
+   b. `DatumPlane` (`ShelfBasePlane`): re-attach from `Fillet.Face1` to the Body origin `XZ_Plane`, with its offset bound
+      to −BatteryL/2. Re-attach `Sketch001` (shelf profile) from `Fillet.Face1` to that datum.
+   c. Bind `Pad001.Length` to BatteryShelfLength and `Sketch001`'s height to BatteryShelfHeight.
+      Replace the mixed `VarSet.` / `<<VarSet>>.` references.
+   d. Recreate `Fillet001`. The macro finds its edges geometrically (the shelf's outer long edges) instead of
+      hard-coding `Edge35/36`.
+   e. Wire (rev 2, from Bradley's photo `~/Downloads/IMG_0828.jpeg`, 2026-10-31): the shelf encloses the wiring and
+      electronics. The wires solder to the middle of the shelf PCB, run along it inside the shelf, and exit the tape on
+      the **left** side (shelf end facing you, top up = −X). BatteryWireLength is measured from roughly the solder point.
+      Sketch `WireProfile` on `YZ_Plane` (solder at X 0): circle Ø BatteryWireDia at Y −(BatteryL/2 + BatteryShelfLength/2),
+      Z BatteryT − BatteryShelfHeight/2. Pad `Wire` reversed (−X), Length = BatteryWireLength − BatConnL.
+   f. Datum `PlugBasePlane` on YZ, offset −(BatteryWireLength − BatConnL). Sketch `PlugProfile`: BatConnW (along Y) ×
+      BatConnH rectangle centred on the wire axis. Pad `Plug` reversed, Length = BatConnL. Plug tip at X −BatteryWireLength.
+3. Result: one solid, a rough filler to build the case around (not a technical drawing). Cell 34 × 44 × 10, shelf to
+   Y −28, wire + plug out the −X side to X −63 (46 mm past the cell's side) with the defaults.
+
 ## CONSTRAINT STRATEGY
 
 * Each step delivered as a `macros/K2R-NN-*.FCMacro`, idempotent (wipe + re-add constraints).
@@ -121,6 +155,9 @@ Speaker and PN532 placement (foot vs. behind the board) is decided by intent Q2/
 
 1. `python3 scripts/audit_parametric.py` is clean for `RFIDCase.FCStd` and `Params.FCStd`, with the `TEST ENVIRONMENT VERIFIED` banner.
 2. In FreeCAD via MCP, starting with `require_laptop(need_freecad=True)`: `validate_document` clean, each Body is one solid, `Shape.isValid()`.
+2b. Battery component: `Battery.FCStd` audit-clean. Flex BatteryWireLength +10 and BatteryL +5, then check that the BoundBox goes from
+   X −63, Y −28…+22 to X −73, Y −30.5…+24.5 (the cell is centred, so +5 length moves each end 2.5 and the wire follows
+   the shelf), and that the fillets survive.
 3. Flex test: change PcbLength +5 mm and BoardPocketClearance +0.2 mm, recompute, and confirm the
    cavity and outline move by the right amount (BoundBox). A binding is not proof that a Param drives the geometry.
 4. Fit check: simple placeholder boxes for all three modules (from the measured Params), `distToShape`

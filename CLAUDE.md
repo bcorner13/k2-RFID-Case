@@ -50,7 +50,8 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 
 | File | Role | Depends on | Status |
 |---|---|---|---|
-| `Params.FCStd` | VarSet: all parametric variables | — | ❌ **Not created yet.** Run `macros/K2R-00-bootstrap_params.FCMacro` |
+| `Params.FCStd` | VarSet: all parametric variables | — | ✅ created 2026-10-31 (K2R-00 + K2R-01: TopThickness + Battery group); audit OK |
+| `Battery.FCStd` | Rough filler component: LiPo cell + "electronics shelf" (encloses PCB + wiring) + wire/JST plug out the −X side. Not printed; the case is built around it | `<<Params>>#VarSet.Battery*`, `BatConn*` | ✅ audit OK. Built by K2R-02 from a Save-As copy of `~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd` (original untouched). Plug size + wire Ø are placeholders |
 | `K2-RFID-Case.FCStd` | **A2plus** assembly: 4 standoffs + **retired Waveshare** board | `./Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `./K2-RFID-Case-v0.0.FCStd` (relative `sourceFile` paths) | ❌ **superseded hardware** (audit OK); history only |
 | `K2-RFID-Case-v0.0.FCStd` | Imported STEP of the **retired Waveshare** board | — | ❌ **superseded hardware** (audit OK); history only |
 | `ExternalCase.FCStd` | Legacy enclosure attempt (Feb 2026), sized to the Waveshare board | own Spreadsheet | ❌ superseded hardware + 48 audit issues + 3 DAG risks; form-factor reference only |
@@ -67,7 +68,7 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 
 ## Params variables (summary)
 
-`Params.FCStd` doesn't exist yet. `K2R-00-bootstrap_params.FCMacro` seeds only `TopThickness` (11 mm, migrated from ExternalCase's spreadsheet). plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; PcbWidth/Length, PcbHoleSpanX/Y, PcbHoleDrill from the `.brd`; PcbStackHeight MEASURE), **Screen** (ScreenActiveW/H, ScreenActiveOffsetShort from spec), **Ports** (USB/button/connector/SD positions from the `.brd`), **Mounting** (StandoffHeight MEASURE, ScrewSize), **RFID** (Pn532* MEASURE, AntennaWallThick), **Sound** (Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Battery** (BatteryL/W/T MEASURE), **Clearance** (9 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
+`Params.FCStd` holds `TopThickness` (11 mm, K2R-00) and the **Battery** group (K2R-01): BatteryL/W/T 44/34/10, BatteryEdgeRadiusInset 0.1, BatteryShelfLength/Height 6/5, BatteryWireLength 63 (from the solder point, plug included); all Bradley's caliper values. BatteryWireDia 2.0 (Claude's estimate) and BatConnW/H/L 6/4.5/6 (placeholder) are **not measured**. plan.md rev 2 lists the planned variables in groups **Board** (LcdModuleW/H/T from spec; PcbWidth/Length, PcbHoleSpanX/Y, PcbHoleDrill from the `.brd`; PcbStackHeight MEASURE), **Screen** (ScreenActiveW/H, ScreenActiveOffsetShort from spec), **Ports** (USB/button/connector/SD positions from the `.brd`), **Mounting** (StandoffHeight MEASURE, ScrewSize), **RFID** (Pn532* MEASURE, AntennaWallThick), **Sound** (Speaker*, Grille*), **Shell**, **Grip/Foot** (TBD), **Battery** (BatteryL/W/T MEASURE), **Clearance** (9 per-interface Params above). They get added by later `K2R-NN` macros once plan.md is approved.
 
 ---
 
@@ -116,6 +117,8 @@ No project-scoped memories yet. The bootstrap state is tracked in the user-level
 
 - **`Params` name collision:** other projects (e.g. SupportGenerator) also have a doc named `Params`. `<<Params>>` resolves by document name, so **close any other project's Params before opening this one's.** `K2R-00` refuses to run if a foreign Params is open.
 - Macros use the prefix **`K2R-NN-`** and are symlinked into `~/Library/Application Support/FreeCAD/v1-1/Macro/`.
+- **MCP `run_macro` does not define `__file__`.** Macros derive `PROJECT_DIR` from `__file__` inside `try/except NameError` with a hard-coded fallback path (K2R-00 failed without it, 2026-10-31).
+- **Bash commands whose text contains `.FCStd` are blocked by the guard hook, even if they only touch other files.** Edit docs that mention FCStd names with the Edit tool.
 - The legacy assembly uses the **A2plus** addon (`a2p_Version` props). New assembly work should use the built-in Assembly workbench; don't extend the A2plus doc.
 - Live FreeCAD is **1.1.4** (MCP_TOOLS_REFERENCE.md says 1.1.3 for its known-issue notes; those were not re-tested on 1.1.4).
 - `cad_files/` holds downloaded non-FreeCAD reference geometry. `esp32-s3-touch-lcd-4_3.stp` is the **retired Waveshare** board, kept only for history. Don't design against it.
