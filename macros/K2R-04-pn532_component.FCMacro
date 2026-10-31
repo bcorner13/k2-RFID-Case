@@ -1,0 +1,140 @@
+# K2R-04-pn532_component.FCMacro
+#
+# Rough filler for the Elechouse PN532 NFC Module V3 (plan.md "Component placeholders" -> Pn532.FCStd).
+# Plain slab: rounded-corner rectangle (arcs in the sketch), centred on X/Y, Z 0..Pn532BoardT.
+# No holes, no connector.
+# Requires Params.FCStd with the RFID group (K2R-00, then K2R-03).
+#
+# Idempotent: reuses an open or saved Pn532.FCStd, wipes and re-adds sketch geometry/constraints,
+# re-binds everything. A brand-new document is saved once to Pn532.FCStd before any binding
+# (FreeCAD requires it for <<Params>> links); the finished model is NOT saved (save after review).
+
+import os
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "Pn532.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+# ---- Params ------------------------------------------------------------------------------
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+NEED = ["Pn532BoardL", "Pn532BoardW", "Pn532BoardT", "Pn532CornerRadius"]
+missing = [n for n in NEED if n not in pvs.PropertiesList]
+if missing:
+    raise RuntimeError(f"Params VarSet is missing {missing}. Run K2R-03 first.")
+pv = {n: getattr(pvs, n).Value for n in NEED}
+
+# ---- Document ----------------------------------------------------------------------------
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET) or (not d.FileName and d.Name == "Pn532"):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET) if os.path.exists(TARGET) else App.newDocument("Pn532")
+if not doc.FileName:
+    # Cross-document expressions (<<Params>>) refuse to bind from a never-saved document
+    # ("Owner document not saved"), so the new file is created on disk first.
+    doc.saveAs(TARGET)
+
+body = doc.getObject("Body")
+if body is None:
+    body = doc.addObject("PartDesign::Body", "Body")
+    body.Label = "Pn532"
+xy = [o for o in body.Origin.OriginFeatures if o.Role == "XY_Plane"][0]
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+# ---- Outline sketch: rounded rectangle, corners drawn as arcs ----------------------------
+# The corners are arcs in the sketch, not a PartDesign Fillet: a Fillet references edges by
+# name and lost them (?Edge1..) on the first Params-driven recompute (flex test, 2026-10-31).
+# Geometry: 0 bottom, 1 right, 2 top, 3 left lines; 4 BR, 5 TR, 6 TL, 7 BL arcs.
+old_fillet = doc.getObject("Corners")
+pad = doc.getObject("Slab")
+if old_fillet is not None:
+    if pad is not None:
+        body.Tip = pad
+    body.removeObject(old_fillet)
+    doc.removeObject("Corners")
+
+sk = get_or_new("Sketcher::SketchObject", "Pn532Outline")
+sk.AttachmentSupport = [(xy, "")]
+sk.MapMode = "FlatFace"
+for path, _ in list(sk.ExpressionEngine):
+    sk.setExpression(path, None)
+sk.deleteAllGeometry()
+l2, w2, r = pv["Pn532BoardL"] / 2, pv["Pn532BoardW"] / 2, pv["Pn532CornerRadius"]
+V = App.Vector
+Z = V(0, 0, 1)
+sk.addGeometry(Part.LineSegment(V(-l2 + r, -w2, 0), V(l2 - r, -w2, 0)), False)   # 0 bottom
+sk.addGeometry(Part.LineSegment(V(l2, -w2 + r, 0), V(l2, w2 - r, 0)), False)     # 1 right
+sk.addGeometry(Part.LineSegment(V(l2 - r, w2, 0), V(-l2 + r, w2, 0)), False)     # 2 top
+sk.addGeometry(Part.LineSegment(V(-l2, w2 - r, 0), V(-l2, -w2 + r, 0)), False)   # 3 left
+PI = 3.141592653589793
+for (cx, cy, a0) in [(l2 - r, -w2 + r, -PI / 2), (l2 - r, w2 - r, 0.0),
+                     (-l2 + r, w2 - r, PI / 2), (-l2 + r, -w2 + r, PI)]:
+    sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(cx, cy, 0), Z, r), a0, a0 + PI / 2), False)
+# endpoint-to-endpoint tangency (coincident + tangent) around the loop
+for g1, p1, g2, p2 in [(0, 2, 4, 1), (4, 2, 1, 1), (1, 2, 5, 1), (5, 2, 2, 1),
+                       (2, 2, 6, 1), (6, 2, 3, 1), (3, 2, 7, 1), (7, 2, 0, 1)]:
+    sk.addConstraint(Sketcher.Constraint("Tangent", g1, p1, g2, p2))
+for g in (0, 2):
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g))
+for g in (1, 3):
+    sk.addConstraint(Sketcher.Constraint("Vertical", g))
+for g in (5, 6, 7):
+    sk.addConstraint(Sketcher.Constraint("Equal", 4, g))
+sk.addConstraint(Sketcher.Constraint("Symmetric", 7, 3, 5, 3, -1, 1))   # centred on origin
+c = sk.addConstraint(Sketcher.Constraint("DistanceX", 3, 1, 1, 1, pv["Pn532BoardL"]))
+sk.setExpression(f"Constraints[{c}]", P + "Pn532BoardL")
+c = sk.addConstraint(Sketcher.Constraint("DistanceY", 0, 1, 2, 1, pv["Pn532BoardW"]))
+sk.setExpression(f"Constraints[{c}]", P + "Pn532BoardW")
+c = sk.addConstraint(Sketcher.Constraint("Radius", 4, r))
+sk.setExpression(f"Constraints[{c}]", P + "Pn532CornerRadius")
+doc.recompute()
+sk.solve()   # returns a success code, NOT the DoF; read sk.DoF / sk.FullyConstrained
+if (sk.DoF != 0 or not sk.FullyConstrained or sk.MalformedConstraints
+        or sk.RedundantConstraints or sk.ConflictingConstraints):
+    raise RuntimeError(f"Pn532Outline not cleanly constrained: DoF={sk.DoF} "
+                       f"redundant={sk.RedundantConstraints} conflicting={sk.ConflictingConstraints} "
+                       f"malformed={sk.MalformedConstraints}")
+
+pad = get_or_new("PartDesign::Pad", "Slab")
+pad.Profile = sk
+pad.Type = "Length"
+pad.Reversed = False
+pad.setExpression("Length", P + "Pn532BoardT")
+body.Tip = pad
+pad.Visibility = True
+doc.recompute()
+
+bb = body.Shape.BoundBox
+App.Console.PrintMessage(
+    f"K2R-04: {doc.Name}  BoundBox X {bb.XMin:.2f}..{bb.XMax:.2f} "
+    f"Y {bb.YMin:.2f}..{bb.YMax:.2f} Z {bb.ZMin:.2f}..{bb.ZMax:.2f}  "
+    f"solids={len(body.Shape.Solids)} valid={body.Shape.isValid()}  (not saved)\n")

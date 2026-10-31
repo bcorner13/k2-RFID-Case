@@ -51,6 +51,8 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 | File | Role | Depends on | Status |
 |---|---|---|---|
 | `Params.FCStd` | VarSet: all parametric variables | — | ✅ created 2026-10-31 (K2R-00 + K2R-01: TopThickness + Battery group); audit OK |
+| `Pn532.FCStd` | Rough filler: Elechouse PN532 NFC Module V3 as a plain 42.7 × 40.4 × 4 slab, R5 corners (sketch arcs). No holes, no connector | `<<Params>>#VarSet.Pn532*` | ✅ built by K2R-04. Outline/thickness from `PN532_-Manual_V3.pdf` p.2; corner radius and 5 mm hole inset are Bradley's presumptions |
+| `PN532_-Manual_V3.pdf` | Elechouse PN532 V3 user guide: outline dims only (no hole/radius dims) | — | reference |
 | `Battery.FCStd` | Rough filler component: LiPo cell + "electronics shelf" (encloses PCB + wiring) + wire/JST plug out the −X side. Not printed; the case is built around it | `<<Params>>#VarSet.Battery*`, `BatConn*` | ✅ audit OK. Built by K2R-02 from a Save-As copy of `~/Projects/k2-rfid-cyd/docs/hardware/Battery.FCStd` (original untouched). Plug size + wire Ø are placeholders |
 | `K2-RFID-Case.FCStd` | **A2plus** assembly: 4 standoffs + **retired Waveshare** board | `./Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd`, `./K2-RFID-Case-v0.0.FCStd` (relative `sourceFile` paths) | ❌ **superseded hardware** (audit OK); history only |
 | `K2-RFID-Case-v0.0.FCStd` | Imported STEP of the **retired Waveshare** board | — | ❌ **superseded hardware** (audit OK); history only |
@@ -119,6 +121,9 @@ No project-scoped memories yet. The bootstrap state is tracked in the user-level
 - Macros use the prefix **`K2R-NN-`** and are symlinked into `~/Library/Application Support/FreeCAD/v1-1/Macro/`.
 - **MCP `run_macro` does not define `__file__`.** Macros derive `PROJECT_DIR` from `__file__` inside `try/except NameError` with a hard-coded fallback path (K2R-00 failed without it, 2026-10-31).
 - **Bash commands whose text contains `.FCStd` are blocked by the guard hook, even if they only touch other files.** Edit docs that mention FCStd names with the Edit tool.
+- **`sketch.solve()` returns a success code (0 = solved), not the DoF.** Read `sk.DoF` / `sk.FullyConstrained` / `sk.RedundantConstraints` / `sk.ConflictingConstraints`. Treating `solve()==0` as "fully constrained" hid a DoF-2 sketch on 2026-10-31.
+- **A new document must be saved before it can hold `<<Params>>` expressions** ("Owner document not saved").
+- **Prefer sketch arcs over PartDesign Fillets for plan-view corner radii.** A Fillet on `Pad` vertical edges lost its edge refs (`?EdgeN`) on the first Params-driven recompute (Pn532, 2026-10-31). The Battery fillets survived the same test, so this isn't universal. Always flex-test.
 - The legacy assembly uses the **A2plus** addon (`a2p_Version` props). New assembly work should use the built-in Assembly workbench; don't extend the A2plus doc.
 - Live FreeCAD is **1.1.4** (MCP_TOOLS_REFERENCE.md says 1.1.3 for its known-issue notes; those were not re-tested on 1.1.4).
 - `cad_files/` holds downloaded non-FreeCAD reference geometry. `esp32-s3-touch-lcd-4_3.stp` is the **retired Waveshare** board, kept only for history. Don't design against it.

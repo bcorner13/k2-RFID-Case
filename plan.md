@@ -53,8 +53,9 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | MabeePosX (I2C / GPIO) | Length | −1.16 / −14.27 mm | Ports | brd: J1/J2 HY2.0-4P right-angle on the **+Y short edge**, internal only |
 | StandoffHeight | Length | MEASURE | Mounting | must clear the tallest back-side component; the prototype's 8 mm male-female standoffs were chosen for the retired Waveshare board |
 | ScrewSize | — | M2.5 (or M3) | Mounting | holes are 3.2 mm; decide M2.5 vs M3 hardware |
-| Pn532BoardL / W / T | Length | MEASURE | RFID | PN532 module outline (Elechouse V3 ≈ 42.7 × 40.4; verify) |
-| Pn532HoleSpanX / Y | Length | MEASURE | RFID | PN532 mounting holes |
+| Pn532BoardL / W / T | Length | 42.7 / 40.4 / 4.0 mm | RFID | Elechouse `PN532_-Manual_V3.pdf` p.2 drawing: L 42.7 runs parallel to the SCK…RSTO pin row (model X); W 40.4 runs along the I2C-header edge (model Y). T 4 mm is the manual's module thickness |
+| Pn532CornerRadius | Length | 5.0 mm | RFID | **Bradley's presumption** (not dimensioned in the manual) |
+| Pn532HoleInset | Length | 5.0 mm | RFID | **Bradley's presumption**: centre of each mounting hole 5 mm from both adjacent edges. Two holes, diagonal corners (manual photos: top-left / bottom-right as drawn). For the case bosses; **not cut in the filler** |
 | AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
 | SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | MEASURE | Sound | oval speaker: flat flange outline + body depth (photo) |
 | BatteryL / BatteryW / BatteryT | Length | 44.0 / 34.0 / 10.0 mm | Battery | calipers (Bradley, in `k2-rfid-cyd/docs/hardware/Battery.FCStd` VarSet `Length`/`Width`/`Thickness`); allow ~10% swell in T |
@@ -138,7 +139,17 @@ The source file breaks hard rules 1 and 3, so the copy is repaired as follows:
       Z BatteryT − BatteryShelfHeight/2. Pad `Wire` reversed (−X), Length = BatteryWireLength − BatConnL.
    f. Datum `PlugBasePlane` on YZ, offset −(BatteryWireLength − BatConnL). Sketch `PlugProfile`: BatConnW (along Y) ×
       BatConnH rectangle centred on the wire axis. Pad `Plug` reversed, Length = BatConnL. Plug tip at X −BatteryWireLength.
-3. Result: one solid, a rough filler to build the case around (not a technical drawing). Cell 34 × 44 × 10, shelf to
+**`Pn532.FCStd`** (Bradley 2026-10-31: "just make it a plain slab, it's a filler"): new document.
+1. `K2R-03-pn532_params.FCMacro` adds Pn532BoardL/W/T, Pn532CornerRadius, Pn532HoleInset to Params (saves Params).
+2. `K2R-04-pn532_component.FCMacro`: Body `Pn532`; Sketch `Pn532Outline` on XY_Plane, a rounded rectangle
+   (4 lines + 4 arcs, radius Pn532CornerRadius), centred on the origin, L along X, W along Y → Pad `Slab`
+   Pn532BoardT (+Z). No holes, no connector stub. The corners are sketch arcs, **not** a PartDesign Fillet: the
+   Fillet version lost its edge references (`?Edge1…`) on the first Params-driven recompute.
+   The new document is saved once (empty) before binding, because FreeCAD refuses `<<Params>>` links from a
+   never-saved document; the finished model is saved after review.
+3. Result: one solid, 42.7 × 40.4 × 4, centred on X/Y, Z 0…4.
+
+**Battery** result: one solid, a rough filler to build the case around (not a technical drawing). Cell 34 × 44 × 10, shelf to
    Y −28, wire + plug out the −X side to X −63 (46 mm past the cell's side) with the defaults.
 
 ## CONSTRAINT STRATEGY

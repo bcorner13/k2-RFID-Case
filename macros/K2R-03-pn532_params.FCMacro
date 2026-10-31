@@ -1,0 +1,64 @@
+# K2R-03-pn532_params.FCMacro
+#
+# Adds the PN532 (Elechouse NFC Module V3) component Params to k2-RFID-Case/Params.FCStd.
+# Run K2R-00 first. Idempotent: existing properties are never overwritten.
+#
+# Sources:
+#   Pn532BoardL/W/T   -> PN532_-Manual_V3.pdf p.2 (42.7 x 40.4 mm drawing, 4 mm thickness)
+#   Pn532CornerRadius -> Bradley's presumption (not dimensioned in the manual)
+#   Pn532HoleInset    -> Bradley's presumption (hole centre 5 mm from both adjacent edges)
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+G = "RFID"
+PARAMS = [
+    ("Pn532BoardL", L, 42.7, "PN532 V3 outline along the SCK..RSTO pin row (X). Manual p.2"),
+    ("Pn532BoardW", L, 40.4, "PN532 V3 outline along the I2C header edge (Y). Manual p.2"),
+    ("Pn532BoardT", L, 4.0, "PN532 V3 module thickness. Manual p.2"),
+    ("Pn532CornerRadius", L, 5.0, "Board corner radius. PRESUMED (Bradley), not in manual"),
+    ("Pn532HoleInset", L, 5.0, "Mounting-hole centre to both adjacent edges, 2 holes on a "
+                               "diagonal. PRESUMED (Bradley); for case bosses, not cut in filler"),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if not os.path.exists(PARAMS_PATH):
+        raise RuntimeError(f"{PARAMS_PATH} not found. Run K2R-00-bootstrap_params first.")
+    doc = App.openDocument(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    raise RuntimeError("Params.FCStd has no VarSet. Run K2R-00-bootstrap_params first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-03: PN532 Params in {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")
