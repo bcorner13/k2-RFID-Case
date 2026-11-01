@@ -19,8 +19,18 @@ charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger
 **Still blocked on calipers** for the `MEASURE` rows: board stack height (the `.brd` is 2D), and
 the PN532, speaker and battery dimensions. All of them must be filled before modelling starts.
 
-Layout driver: USB ×2, Reset, Boot, battery and speaker connectors are **all on the +X long edge**,
-the microSD is on the −Y short edge, and the Mabee (PN532 cable) is on the +Y short edge.
+**Bradley's layout direction (2026-10-31):** landscape app/screen; PN532 reader mounted on the back,
+with its antenna facing outward toward spool tags. A front RFID symbol marking the antenna location
+is sufficient; no front reader cutout is needed. Speaker and battery also mount behind the display
+assembly. Preserve the older renders' handheld silhouette: wider screen head, narrowed grip, and
+wider lower section. The RFID icon above the old screen can guide the front symbol location. Those
+renders are visual references only; do not use their screen proportions or overall dimensions for
+the 4.3-inch redesign. Orient the 105.50 mm screen axis horizontally in the case layout; remap connector locations
+from the board drawing to this orientation. The two USB ports, Reset, Boot, battery and speaker
+connectors share one board edge; microSD and Mabee remain on opposite short edges. Add ventilation
+slots over/near the rear speaker and battery area, with slot location and pattern set after the
+complete component stack is checked. Keep the PN532 antenna's outward-facing wall thin and avoid
+routing ventilation through the antenna region.
 
 Strategy: **rebuild.** Every legacy model (A2plus assembly, `K2-RFID-Case-v0.0`, `ExternalCase`) is
 built around the wrong board, and ExternalCase also has 48 audit issues and face-attached sketches.
@@ -106,9 +116,9 @@ One clearance Param per mating interface. None is reused (global rule 4).
 3. Pad `TrayShell` (derived height: FloorThick + StandoffHeight + PcbStackHeight − TopThickness)
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
 5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
-6. Foot: Sketch `Pn532Seat` → bosses/ribs holding the PN532 with its antenna AntennaWallThick from the outer face
-7. Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) (amp is onboard, so no amp-board bosses)
-7b. Sketch `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector
+6. Rear RFID seat: Sketch `Pn532Seat` → bosses/ribs holding the PN532 behind a thin antenna wall, facing outward toward spool tags
+7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`); amp is onboard, so no amp-board bosses
+7b. Rear `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector. Add ventilation slots in available speaker/battery regions while preserving battery retention and shell strength.
 8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
 9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket
 10. Fillets: EdgeFillet
@@ -121,7 +131,7 @@ One clearance Param per mating interface. None is reused (global rule 4).
 5. Screw bosses/holes aligned to the tray
 6. Fillets: EdgeFillet
 
-Speaker and PN532 placement (foot vs. behind the board) is decided by intent Q2/Q3 and may move features between Bodies.
+The placement direction is set by Bradley: PN532, speaker and battery mount on the back of the case; the antenna faces outward and a front RFID symbol marks its location. Exact stacking, symbol placement, slot placement, and clearances remain to be resolved against the combined component envelopes before modeling.
 
 ### Component placeholders (rough models of the parts to be housed; not printed)
 
