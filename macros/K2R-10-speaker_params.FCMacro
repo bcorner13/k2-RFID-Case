@@ -1,0 +1,75 @@
+# K2R-10-speaker_params.FCMacro
+#
+# Adds the speaker filler Params (group "Sound") to k2-RFID-Case/Params.FCStd.
+# Run K2R-00 first. Idempotent: existing properties are never overwritten.
+#
+# Source: Bradley's speaker.FCStd (2026-10-31), all values from calipers. Feature meanings
+# confirmed by Bradley: 35 x 25 x 6.3 body with R4 corners; 30 x 20 obround cone opening
+# recessed 1 mm into the front face; dia 16 x 0.5 magnet on the back; dia 1.5 x 0.5 wire-exit
+# nub on the +X side, 3 mm below the front face. Lead: 160 mm plus its 1.25 mm 2-pin
+# connector to the board's SPK socket; recorded, not modelled (Bradley, 2026-10-31).
+# Mounting: double-sided adhesive tape, no screw holes; the case needs sound slots only.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+G = "Sound"
+C = " Calipers (Bradley's speaker.FCStd)"
+PARAMS = [
+    ("SpeakerFlangeL", L, 35.0, "Speaker body/flange outline along X." + C),
+    ("SpeakerFlangeW", L, 25.0, "Speaker body/flange outline along Y." + C),
+    ("SpeakerDepth", L, 6.3, "Speaker body depth, front face to back face (magnet excluded)." + C),
+    ("SpeakerCornerRadius", L, 4.0, "Plan-view corner radius of the body." + C),
+    ("SpeakerConeL", L, 30.0, "Cone opening (obround) overall length along X." + C),
+    ("SpeakerConeW", L, 20.0, "Cone opening (obround) width along Y; end radius = W/2." + C),
+    ("SpeakerConeRecess", L, 1.0, "Cone opening recess depth into the front face." + C),
+    ("SpeakerMagnetDia", L, 16.0, "Magnet/back-cap diameter." + C),
+    ("SpeakerMagnetT", L, 0.5, "Magnet/back-cap protrusion past the back face." + C),
+    ("SpeakerWireExitDia", L, 1.5, "Wire-exit nub diameter (+X side)." + C),
+    ("SpeakerWireExitLen", L, 0.5, "Wire-exit nub protrusion past the +X side." + C),
+    ("SpeakerWireExitDrop", L, 3.0, "Wire-exit nub centre below the front face." + C),
+    ("SpeakerWireLength", L, 160.0, "Speaker lead length, connector NOT included. Not modelled "
+                                    "(it is folded/routed in the case); for routing checks." + C),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if not os.path.exists(PARAMS_PATH):
+        raise RuntimeError(f"{PARAMS_PATH} not found. Run K2R-00-bootstrap_params first.")
+    doc = App.openDocument(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    raise RuntimeError("Params.FCStd has no VarSet. Run K2R-00-bootstrap_params first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-10: speaker Params in {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")

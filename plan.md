@@ -18,9 +18,8 @@ charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger
 
 **Still blocked on calipers** for the remaining `MEASURE` rows: `PcbStackHeight` (the `.brd` is 2D;
 `BoardEnvelopeT` = 14 mm is the assembled unit's overall thickness, not the back-side component
-height), `StandoffHeight` (follows from it) and the speaker (`SpeakerFlangeL/W`, `SpeakerDepth`).
-These must be filled before the case is modelled. Battery and PN532 are done: caliper/manual values
-are in Params and their filler models exist. Still **placeholders** (modelled, not measured): the
+height) and `StandoffHeight` (follows from it). These must be filled before the case is modelled.
+Battery, PN532 and speaker are done: caliper/manual values are in Params and their filler models exist. Still **placeholders** (modelled, not measured): the
 JST plug `BatConnW/H/L`, `BatteryWireDia` and the connector notch sizes `*NotchW/D/H`.
 
 **Bradley's layout direction (2026-10-31):** landscape app/screen; PN532 reader mounted on the back,
@@ -80,7 +79,12 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | Pn532CornerRadius | Length | 5.0 mm | RFID | **Bradley's presumption** (not dimensioned in the manual) |
 | Pn532HoleInset | Length | 5.0 mm | RFID | **Bradley's presumption**: centre of each mounting hole 5 mm from both adjacent edges. Two holes, diagonal corners (manual photos: top-left / bottom-right as drawn). For the case bosses; **not cut in the filler** |
 | AntennaWallThick | Length | 1.2 mm | RFID | Shell wall between antenna and tag (thin for read range) |
-| SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | MEASURE | Sound | oval speaker: flat flange outline + body depth (photo) |
+| SpeakerFlangeL / SpeakerFlangeW / SpeakerDepth | Length | 35 / 25 / 6.3 mm | Sound | **calipers** (Bradley's speaker.FCStd): body outline (X/Y) and depth, front face to back face |
+| SpeakerCornerRadius | Length | 4.0 mm | Sound | calipers: plan-view corner radius |
+| SpeakerConeL / SpeakerConeW / SpeakerConeRecess | Length | 30 / 20 / 1.0 mm | Sound | calipers: obround cone opening on the front face (end radius = W/2), recess depth |
+| SpeakerMagnetDia / SpeakerMagnetT | Length | 16 / 0.5 mm | Sound | calipers: magnet/back cap, protrusion past the back face |
+| SpeakerWireExitDia / SpeakerWireExitLen / SpeakerWireExitDrop | Length | 1.5 / 0.5 / 3.0 mm | Sound | calipers: wire-exit nub on +X, centre below the front face |
+| SpeakerWireLength | Length | 160 mm | Sound | calipers: lead length, **connector not included**; recorded for routing, not modelled |
 | BatteryL / BatteryW / BatteryT | Length | 44.0 / 34.0 / 10.0 mm | Battery | calipers (Bradley, in `k2-rfid-cyd/docs/hardware/Battery.FCStd` VarSet `Length`/`Width`/`Thickness`); allow ~10% swell in T |
 | BatteryEdgeRadiusInset | Length | 0.1 mm | Battery | Bradley's value (source file's `BatteryRadius` = Thickness/2 − 0.1): edge fillet radius = BatteryT/2 − this |
 | BatteryShelfLength | Length | 6.0 mm | Battery | calipers (Bradley): "electronics shelf" (protection-PCB lip) sticking out of the −Y end |
@@ -105,7 +109,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | PortCutoutClearance | Length | 0.5 mm | Clearance | USB-C plug overmold ↔ cutout, per side |
 | SdCutoutClearance | Length | 0.5 mm | Clearance | microSD card ↔ slot cutout |
 | Pn532PocketClearance | Length | 0.3 mm | Clearance | PN532 board ↔ its pocket |
-| SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker flange ↔ its seat (press fit) |
+| SpeakerPocketClearance | Length | 0.2 mm | Clearance | speaker flange ↔ its seat (locating fit only; it is taped, not pressed) |
 | BatteryPocketClearance | Length | 0.5 mm | Clearance | LiPo cell ↔ its bay (loose; pouch cells swell) |
 
 One clearance Param per mating interface. None is reused (global rule 4).
@@ -121,7 +125,7 @@ One clearance Param per mating interface. None is reused (global rule 4).
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
 5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
 6. Rear RFID seat: Sketch `Pn532Seat` → bosses/ribs holding the PN532 behind a thin antenna wall, facing outward toward spool tags
-7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`); amp is onboard, so no amp-board bosses
+7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) through the case wall over the cone opening. **The speaker is held with double-sided adhesive tape (Bradley, 2026-10-31): no screw holes or bosses**, just a flat landing face and the sound slots. Amp is onboard, so no amp-board bosses. Leave routing room for the 160 mm lead + connector to the board's SPK socket.
 7b. Rear `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector. Add ventilation slots in available speaker/battery regions while preserving battery retention and shell strength.
 8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
 9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket

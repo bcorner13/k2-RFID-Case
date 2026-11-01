@@ -1,0 +1,226 @@
+# K2R-11-speaker_component.FCMacro
+#
+# Rebuilds Bradley's speaker.FCStd as a rules-compliant filler (plan.md "Component placeholders").
+# Same geometry as his original, every value bound to <<Params>>#VarSet (Sound group, K2R-10):
+#   - Body:   rounded rectangle (sketch arcs, not a Fillet) on XY_Plane = FRONT face (Z 0),
+#             padded SpeakerDepth toward -Z.
+#   - Cone:   obround on XY_Plane, pocketed SpeakerConeRecess into the front face.
+#   - Magnet: circle on datum BackFacePlane (Z = -SpeakerDepth), padded SpeakerMagnetT toward -Z.
+#   - Wire exit: circle on datum SideFacePlane (X = +SpeakerFlangeL/2), SpeakerWireExitDrop below
+#             the front face, padded SpeakerWireExitLen toward +X.
+#
+# First run on Bradley's hand-made file: saves a backup copy to BACKUP_DIR, then removes his
+# original features (Sketch, Sketch001..003, Pad, Pocket, Fillet, Pad001, Pad002) from the Body
+# and rebuilds. Re-runs reuse the rebuilt objects (wipe + re-add sketch geometry/constraints).
+# Does NOT save speaker.FCStd (save after review).
+
+import os
+import math
+import time
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "speaker.FCStd")
+BACKUP_DIR = globals().get("backup_dir") or os.path.expanduser("~/Desktop")
+P = "<<Params>>#VarSet."
+LEGACY = ["Pad002", "Sketch003", "Pad001", "Sketch002", "Fillet", "Pocket", "Pad", "Sketch001", "Sketch"]
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+NEED = ["SpeakerFlangeL", "SpeakerFlangeW", "SpeakerDepth", "SpeakerCornerRadius", "SpeakerConeL",
+        "SpeakerConeW", "SpeakerConeRecess", "SpeakerMagnetDia", "SpeakerMagnetT",
+        "SpeakerWireExitDia", "SpeakerWireExitLen", "SpeakerWireExitDrop"]
+missing = [n for n in NEED if n not in pvs.PropertiesList]
+if missing:
+    raise RuntimeError(f"Params VarSet is missing {missing}. Run K2R-10 first.")
+pv = {n: getattr(pvs, n).Value for n in NEED}
+
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET)
+body = doc.getObject("Body")
+xy = [o for o in body.Origin.OriginFeatures if o.Role == "XY_Plane"][0]
+yz = [o for o in body.Origin.OriginFeatures if o.Role == "YZ_Plane"][0]
+
+# ---- one-time: back up and clear Bradley's hand-made features -------------------------------
+backup = None
+legacy_present = [n for n in LEGACY if doc.getObject(n) is not None
+                  and doc.getObject(n).TypeId != "PartDesign::Plane"]
+if legacy_present:
+    backup = os.path.join(BACKUP_DIR, f"speaker-original-{time.strftime('%Y%m%d-%H%M%S')}.FCStd")
+    doc.saveCopy(backup)
+    if not os.path.exists(backup):
+        raise RuntimeError(f"Backup not written ({backup}); not touching the original features.")
+    first = doc.getObject(LEGACY[-1])
+    body.Tip = None
+    for n in LEGACY:
+        o = doc.getObject(n)
+        if o is not None:
+            body.removeObject(o)
+            doc.removeObject(n)
+    doc.recompute()
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+def reset_sketch(sk, support):
+    sk.AttachmentSupport = [(support, "")]
+    sk.MapMode = "FlatFace"
+    for path, _ in list(sk.ExpressionEngine):
+        sk.setExpression(path, None)
+    sk.deleteAllGeometry()
+
+
+def bind(sk, c, expr):
+    sk.setExpression(f"Constraints[{c}]", expr)
+
+
+def check(sk):
+    doc.recompute()
+    sk.solve()   # success code only; DoF is read explicitly
+    if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+            or sk.ConflictingConstraints or sk.MalformedConstraints):
+        raise RuntimeError(f"{sk.Name}: DoF={sk.DoF} redundant={sk.RedundantConstraints} "
+                           f"conflicting={sk.ConflictingConstraints} malformed={sk.MalformedConstraints}")
+
+
+V = App.Vector
+Z = V(0, 0, 1)
+
+# ---- body outline: rounded rectangle on the front face --------------------------------------
+sk = get_or_new("Sketcher::SketchObject", "SpeakerOutline")
+reset_sketch(sk, xy)
+l2, w2, r = pv["SpeakerFlangeL"] / 2, pv["SpeakerFlangeW"] / 2, pv["SpeakerCornerRadius"]
+sk.addGeometry(Part.LineSegment(V(-l2 + r, -w2, 0), V(l2 - r, -w2, 0)), False)   # 0 bottom
+sk.addGeometry(Part.LineSegment(V(l2, -w2 + r, 0), V(l2, w2 - r, 0)), False)     # 1 right
+sk.addGeometry(Part.LineSegment(V(l2 - r, w2, 0), V(-l2 + r, w2, 0)), False)     # 2 top
+sk.addGeometry(Part.LineSegment(V(-l2, w2 - r, 0), V(-l2, -w2 + r, 0)), False)   # 3 left
+for (cx, cy, a0) in [(l2 - r, -w2 + r, -math.pi / 2), (l2 - r, w2 - r, 0.0),
+                     (-l2 + r, w2 - r, math.pi / 2), (-l2 + r, -w2 + r, math.pi)]:
+    sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(cx, cy, 0), Z, r), a0, a0 + math.pi / 2), False)
+for g1, p1, g2, p2 in [(0, 2, 4, 1), (4, 2, 1, 1), (1, 2, 5, 1), (5, 2, 2, 1),
+                       (2, 2, 6, 1), (6, 2, 3, 1), (3, 2, 7, 1), (7, 2, 0, 1)]:
+    sk.addConstraint(Sketcher.Constraint("Tangent", g1, p1, g2, p2))
+for g in (0, 2):
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g))
+for g in (1, 3):
+    sk.addConstraint(Sketcher.Constraint("Vertical", g))
+for g in (5, 6, 7):
+    sk.addConstraint(Sketcher.Constraint("Equal", 4, g))
+sk.addConstraint(Sketcher.Constraint("Symmetric", 7, 3, 5, 3, -1, 1))
+bind(sk, sk.addConstraint(Sketcher.Constraint("DistanceX", 3, 1, 1, 1, 2 * l2)), P + "SpeakerFlangeL")
+bind(sk, sk.addConstraint(Sketcher.Constraint("DistanceY", 0, 1, 2, 1, 2 * w2)), P + "SpeakerFlangeW")
+bind(sk, sk.addConstraint(Sketcher.Constraint("Radius", 4, r)), P + "SpeakerCornerRadius")
+check(sk)
+
+pad = get_or_new("PartDesign::Pad", "SpeakerBody")
+pad.Profile = sk
+pad.Type = "Length"
+pad.Reversed = True                      # front face at Z 0, body toward -Z
+pad.setExpression("Length", P + "SpeakerDepth")
+body.Tip = pad
+doc.recompute()
+
+# ---- cone opening: obround pocket into the front face --------------------------------------
+# Geometry: 0 bottom line, 1 right arc, 2 top line, 3 left arc.
+ck = get_or_new("Sketcher::SketchObject", "SpeakerConeOpening")
+reset_sketch(ck, xy)
+cr = pv["SpeakerConeW"] / 2
+ca = pv["SpeakerConeL"] / 2 - cr
+ck.addGeometry(Part.LineSegment(V(-ca, -cr, 0), V(ca, -cr, 0)), False)
+ck.addGeometry(Part.ArcOfCircle(Part.Circle(V(ca, 0, 0), Z, cr), -math.pi / 2, math.pi / 2), False)
+ck.addGeometry(Part.LineSegment(V(ca, cr, 0), V(-ca, cr, 0)), False)
+ck.addGeometry(Part.ArcOfCircle(Part.Circle(V(-ca, 0, 0), Z, cr), math.pi / 2, 3 * math.pi / 2), False)
+for g1, p1, g2, p2 in [(0, 2, 1, 1), (1, 2, 2, 1), (2, 2, 3, 1), (3, 2, 0, 1)]:
+    ck.addConstraint(Sketcher.Constraint("Tangent", g1, p1, g2, p2))
+ck.addConstraint(Sketcher.Constraint("Equal", 1, 3))
+ck.addConstraint(Sketcher.Constraint("Symmetric", 3, 3, 1, 3, -1, 1))
+ck.addConstraint(Sketcher.Constraint("PointOnObject", 1, 3, -1))
+bind(ck, ck.addConstraint(Sketcher.Constraint("DistanceX", 3, 3, 1, 3, 2 * ca)),
+     f"{P}SpeakerConeL - {P}SpeakerConeW")
+bind(ck, ck.addConstraint(Sketcher.Constraint("Radius", 1, cr)), f"{P}SpeakerConeW / 2")
+check(ck)
+
+pocket = get_or_new("PartDesign::Pocket", "SpeakerConeRecess")
+pocket.Profile = ck
+pocket.Type = "Length"
+pocket.Reversed = False
+pocket.setExpression("Length", P + "SpeakerConeRecess")
+body.Tip = pocket
+doc.recompute()
+
+# ---- magnet: disc on the back face ----------------------------------------------------------
+back = get_or_new("PartDesign::Plane", "BackFacePlane")
+back.AttachmentSupport = [(xy, "")]
+back.MapMode = "FlatFace"
+back.setExpression("AttachmentOffset.Base.z", f"-{P}SpeakerDepth")
+mk = get_or_new("Sketcher::SketchObject", "SpeakerMagnet")
+reset_sketch(mk, back)
+mk.addGeometry(Part.Circle(V(0, 0, 0), Z, pv["SpeakerMagnetDia"] / 2), False)
+mk.addConstraint(Sketcher.Constraint("Coincident", 0, 3, -1, 1))
+bind(mk, mk.addConstraint(Sketcher.Constraint("Diameter", 0, pv["SpeakerMagnetDia"])), P + "SpeakerMagnetDia")
+check(mk)
+mag = get_or_new("PartDesign::Pad", "SpeakerMagnetPad")
+mag.Profile = mk
+mag.Type = "Length"
+mag.Reversed = True                      # outward from the back face, toward -Z
+mag.setExpression("Length", P + "SpeakerMagnetT")
+body.Tip = mag
+doc.recompute()
+
+# ---- wire exit: nub on the +X side ----------------------------------------------------------
+# YZ_Plane: normal +X, sketch x = +Y, sketch y = +Z.
+side = get_or_new("PartDesign::Plane", "SideFacePlane")
+side.AttachmentSupport = [(yz, "")]
+side.MapMode = "FlatFace"
+side.setExpression("AttachmentOffset.Base.z", f"{P}SpeakerFlangeL / 2")
+wk = get_or_new("Sketcher::SketchObject", "SpeakerWireExit")
+reset_sketch(wk, side)
+drop = pv["SpeakerWireExitDrop"]
+wk.addGeometry(Part.Circle(V(0, -drop, 0), Z, pv["SpeakerWireExitDia"] / 2), False)
+wk.addConstraint(Sketcher.Constraint("PointOnObject", 0, 3, -2))
+bind(wk, wk.addConstraint(Sketcher.Constraint("DistanceY", -1, 1, 0, 3, -drop)), f"-{P}SpeakerWireExitDrop")
+bind(wk, wk.addConstraint(Sketcher.Constraint("Diameter", 0, pv["SpeakerWireExitDia"])), P + "SpeakerWireExitDia")
+check(wk)
+nub = get_or_new("PartDesign::Pad", "SpeakerWireExitPad")
+nub.Profile = wk
+nub.Type = "Length"
+nub.Reversed = False                     # toward +X
+nub.setExpression("Length", P + "SpeakerWireExitLen")
+body.Tip = nub
+for o in body.Group:
+    if o.isDerivedFrom("PartDesign::Feature"):
+        o.Visibility = (o is nub)
+doc.recompute()
+
+bb = body.Shape.BoundBox
+K2R11_RESULT = dict(backup=backup, bb=[round(v, 3) for v in (bb.XMin, bb.XMax, bb.YMin, bb.YMax, bb.ZMin, bb.ZMax)],
+                    vol=round(body.Shape.Volume, 2), solids=len(body.Shape.Solids), valid=body.Shape.isValid())
+App.Console.PrintMessage(f"K2R-11: {K2R11_RESULT} (not saved)\n")
