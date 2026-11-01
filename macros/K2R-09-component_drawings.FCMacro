@@ -1,7 +1,8 @@
 # K2R-09-component_drawings.FCMacro
 #
 # Builds/updates a TechDraw page ("Drawing") inside each component FCStd:
-#   Battery.FCStd (K2R-DWG-01), Pn532.FCStd (K2R-DWG-02), MaTouchBoard.FCStd (K2R-DWG-03)
+#   Battery.FCStd (K2R-DWG-01), Pn532.FCStd (K2R-DWG-02), MaTouchBoard.FCStd (K2R-DWG-03),
+#   speaker.FCStd (K2R-DWG-04)
 #
 # Each page: ISO 5457 minimal A4 landscape template, third-angle projection group (Front / Top /
 # Right) of the Body, the main dimensions, and a compact notes block listing every driving Param
@@ -20,7 +21,7 @@
 # reported (K2R09_RESULTS / console), never silently drawn.
 #
 # Run options (set as variables before running, e.g. MCP run_macro args):
-#   only   = "Battery" | "Pn532" | "MaTouchBoard"  -> build just that page (default: all three)
+#   only   = "Battery" | "Pn532" | "MaTouchBoard" | "Speaker" -> build just that page (default: all)
 #   export = True  -> also export drawings/<Component>.pdf (default False)
 #
 # Notes:
@@ -222,6 +223,12 @@ def build(spec):
     page.ViewObject.doubleClicked()
     pump()
     views = {v.Type: v for v in grp.Views}
+    # Force a fresh projection at the new scale: on a brand-new page (speaker, 2026-10-31) the Top
+    # view kept vertices from its first projection at another scale, and wait_geometry() accepted
+    # them because they were stable (stable is not the same as current).
+    for v in views.values():
+        v.touch()
+    doc.recompute()
     wait_geometry(list(views.values()))
 
     def vc(view, X=None, Y=None, Z=None):   # model coords -> view coords (centred, unscaled)
@@ -383,8 +390,42 @@ board = dict(
                  "notch W/D/H are PLACEHOLDERS. Top view = back face (+Z)."],
 )
 
+SL2, SW2, SR = pv("SpeakerFlangeL") / 2, pv("SpeakerFlangeW") / 2, pv("SpeakerCornerRadius")
+SD = pv("SpeakerDepth")
+CR = pv("SpeakerConeW") / 2
+CA = pv("SpeakerConeL") / 2 - CR
+MR, MT = pv("SpeakerMagnetDia") / 2, pv("SpeakerMagnetT")
+speaker = dict(
+    key="Speaker", file="speaker.FCStd", pdf="Speaker.pdf", title="Speaker (filler)",
+    number="K2R-DWG-04",
+    dims=[
+        dict(label="L straight edge", view="Top", type="DistanceX",
+             a=dict(X=-SL2 + SR, Y=SW2), b=dict(X=SL2 - SR, Y=SW2), expect=2 * SL2 - 2 * SR,
+             where="above"),
+        dict(label="W straight edge", view="Top", type="DistanceY",
+             a=dict(X=SL2, Y=-SW2 + SR), b=dict(X=SL2, Y=SW2 - SR), expect=2 * SW2 - 2 * SR,
+             where="right"),
+        dict(label="corner R", view="Top", type="Radius", edge="arc",
+             near=dict(X=-SL2 + SR, Y=-SW2 + SR), expect=SR, where="corner"),
+        dict(label="cone W", view="Top", type="DistanceY",
+             a=dict(X=CA, Y=-CR), b=dict(X=CA, Y=CR), expect=2 * CR, where="left"),
+        dict(label="cone end R", view="Top", type="Radius", edge="arc",
+             near=dict(X=CA, Y=0), expect=CR, where="corner"),
+        dict(label="depth", view="Front", type="DistanceY",
+             a=dict(X=-SL2, Z=0), b=dict(X=-SL2, Z=-SD), expect=SD, where="left"),
+        dict(label="magnet dia", view="Front", type="DistanceX",
+             a=dict(X=-MR, Z=-SD - MT), b=dict(X=MR, Z=-SD - MT), expect=2 * MR, where="below"),
+    ],
+    params=["SpeakerFlangeL", "SpeakerFlangeW", "SpeakerDepth", "SpeakerCornerRadius",
+            "SpeakerConeL", "SpeakerConeW", "SpeakerConeRecess", "SpeakerMagnetDia",
+            "SpeakerMagnetT", "SpeakerWireExitDia", "SpeakerWireExitLen", "SpeakerWireExitDrop",
+            "SpeakerWireLength"],
+    extra_notes=["Front = Z 0 (cone side). Taped in place: no holes; case needs sound slots.",
+                 "L/W dims are straight edges (outline - 2R). Lead not modelled."],
+)
+
 K2R09_RESULTS = {}
-for spec in (battery, pn532, board):
+for spec in (battery, pn532, board, speaker):
     if ONLY and spec["key"] != ONLY:
         continue
     res = build(spec)
