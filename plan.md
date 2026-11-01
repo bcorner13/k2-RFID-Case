@@ -16,8 +16,12 @@ oval speaker, and a **LiPo pouch battery**. No separate amp board is visible.
 schematic confirms the **sound chip is onboard** (MAX98357A → SPK connector) and the **battery
 charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger board to house.
 
-**Still blocked on calipers** for the `MEASURE` rows: board stack height (the `.brd` is 2D), and
-the PN532, speaker and battery dimensions. All of them must be filled before modelling starts.
+**Still blocked on calipers** for the remaining `MEASURE` rows: `PcbStackHeight` (the `.brd` is 2D;
+`BoardEnvelopeT` = 14 mm is the assembled unit's overall thickness, not the back-side component
+height), `StandoffHeight` (follows from it) and the speaker (`SpeakerFlangeL/W`, `SpeakerDepth`).
+These must be filled before the case is modelled. Battery and PN532 are done: caliper/manual values
+are in Params and their filler models exist. Still **placeholders** (modelled, not measured): the
+JST plug `BatConnW/H/L`, `BatteryWireDia` and the connector notch sizes `*NotchW/D/H`.
 
 **Bradley's layout direction (2026-10-31):** landscape app/screen; PN532 reader mounted on the back,
 with its antenna facing outward toward spool tags. A front RFID symbol marking the antenna location
