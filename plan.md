@@ -16,9 +16,11 @@ oval speaker, and a **LiPo pouch battery**. No separate amp board is visible.
 schematic confirms the **sound chip is onboard** (MAX98357A → SPK connector) and the **battery
 charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger board to house.
 
-**Still blocked on calipers** for the remaining `MEASURE` rows: `PcbStackHeight` (the `.brd` is 2D;
-`BoardEnvelopeT` = 14 mm is the assembled unit's overall thickness, not the back-side component
-height) and `StandoffHeight` (follows from it). These must be filled before the case is modelled.
+**No caliper blockers left.** Bradley (2026-10-31): the assembled MaTouch unit is glass on the front
+face and a black back plate on the back face, so `BoardEnvelopeT` = 14 mm *is* the glass-to-back-plate
+stack; the back plate covers the components, so there is no separate component height to measure.
+**Mounting:** screws go through the back of the case into the brass inserts in the back plate (no
+standoffs). Only the insert thread/usable depth is still open (see `ScrewSize`).
 Battery, PN532 and speaker are done: caliper/manual values are in Params and their filler models exist. Still **placeholders** (modelled, not measured): the
 JST plug `BatConnW/H/L`, `BatteryWireDia` and the connector notch sizes `*NotchW/D/H`.
 
@@ -55,7 +57,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | ScreenActiveOffsetShort | Length | 2.35 mm | Screen | spec drawing: AA centre is offset along the 67.20 axis, **away from the LCD FPC edge** (AA margins 4.32 / 9.02). Which PCB edge the FPC side is on: confirm on the real board |
 | PcbWidth | Length | 67.15 mm | Board | brd: outline X (short axis) |
 | PcbLength | Length | 105.50 mm | Board | brd: outline Y (long axis) |
-| PcbStackHeight | Length | MEASURE | Board | back of tallest component to glass top. `.brd` is 2D, so calipers |
+| ~~PcbStackHeight~~ | — | not needed | Board | superseded: the back plate covers the components; use `BoardEnvelopeT` (14 mm, glass → back plate) |
 | PcbHoleSpanX | Length | 56.15 mm | Board | brd: M1–M4 hole centres, symmetric about the board centre |
 | PcbHoleSpanY | Length | 94.50 mm | Board | brd: M1–M4 |
 | PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; M3 also passes) |
@@ -73,8 +75,9 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | ConnNotchOverrun | Length | 1.0 mm | Ports | geometric: how far each notch sketch overshoots the slab edge so the cut is clean (not a fit clearance) |
 | SdSlotPosX | Length | −10.0 mm | Ports | brd: microSD on the **−Y short edge** (from the package's locating holes; verify) |
 | MabeePosX (I2C / GPIO) | Length | −1.16 / −14.27 mm | Ports | brd: J1/J2 HY2.0-4P right-angle on the **+Y short edge**, internal only |
-| StandoffHeight | Length | MEASURE | Mounting | must clear the tallest back-side component; the prototype's 8 mm male-female standoffs were chosen for the retired Waveshare board |
-| ScrewSize | — | M2.5 (or M3) | Mounting | holes are 3.2 mm; decide M2.5 vs M3 hardware |
+| ~~StandoffHeight~~ | — | not needed | Mounting | superseded: no standoffs; the back plate sits on flat bosses/landing pads on the case back |
+| ScrewSize | — | **ASK** | Mounting | thread of the back plate's brass inserts (M2.5 or M3?) and their usable depth; sets the screw length and the case-back hole + counterbore (`BoltHoleClearance`) |
+| BoardPadHeight | Length | TBD (design) | Mounting | height of the case-back landing pads under the back plate; leaves room for back-plate notch connectors/cables. A design value, not a measurement |
 | Pn532BoardL / W / T | Length | 42.7 / 40.4 / 4.0 mm | RFID | Elechouse `PN532_-Manual_V3.pdf` p.2 drawing: L 42.7 runs parallel to the SCK…RSTO pin row (model X); W 40.4 runs along the I2C-header edge (model Y). T 4 mm is the manual's module thickness |
 | Pn532CornerRadius | Length | 5.0 mm | RFID | **Bradley's presumption** (not dimensioned in the manual) |
 | Pn532HoleInset | Length | 5.0 mm | RFID | **Bradley's presumption**: centre of each mounting hole 5 mm from both adjacent edges. Two holes, diagonal corners (manual photos: top-left / bottom-right as drawn). For the case bosses; **not cut in the filler** |
@@ -121,9 +124,9 @@ One clearance Param per mating interface. None is reused (global rule 4).
 **Body `BottomTray`**
 1. Datum `TrayFloorPlane` = XY (offset 0)
 2. Sketch `TrayOutline`: bezel section (PCB + 2×(BoardPocketClearance+WallThick)) → grip → foot, one closed profile
-3. Pad `TrayShell` (derived height: FloorThick + StandoffHeight + PcbStackHeight − TopThickness)
+3. Pad `TrayShell` (derived height: FloorThick + BoardPadHeight + BoardEnvelopeT − TopThickness; the rear-mounted PN532, speaker and battery may need more depth, resolved in layout)
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
-5. Sketch `BoardBosses` (4 points, PcbHoleSpanX/Y) → Pad bosses → Hole (3 + BoltHoleClearance)
+5. Sketch `BoardPads` (4 points on the back plate's brass-insert positions, PcbHoleSpanX/Y) → Pad landing pads `BoardPadHeight` → screw holes **through the case back** (insert thread + BoltHoleClearance, counterbored for the screw head). The screws thread into the back plate's brass inserts; no standoffs.
 6. Rear RFID seat: Sketch `Pn532Seat` → bosses/ribs holding the PN532 behind a thin antenna wall, facing outward toward spool tags
 7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) through the case wall over the cone opening. **The speaker is held with double-sided adhesive tape (Bradley, 2026-10-31): no screw holes or bosses**, just a flat landing face and the sound slots. Amp is onboard, so no amp-board bosses. Leave routing room for the 160 mm lead + connector to the board's SPK socket.
 7b. Rear `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector. Add ventilation slots in available speaker/battery regions while preserving battery retention and shell strength.
