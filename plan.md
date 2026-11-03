@@ -19,8 +19,13 @@ charges onboard** (TP4056 → BAT JST-2P). So there's no separate amp or charger
 **No caliper blockers left.** Bradley (2026-10-31): the assembled MaTouch unit is glass on the front
 face and a black back plate on the back face, so `BoardEnvelopeT` = 14 mm *is* the glass-to-back-plate
 stack; the back plate covers the components, so there is no separate component height to measure.
-**Mounting:** screws go through the back of the case into the brass inserts in the back plate (no
-standoffs). Only the insert thread/usable depth is still open (see `ScrewSize`).
+**Mounting (Bradley, 2026-11-02; supersedes the 10-31 "no standoffs" note):** four **M2.5 × 12 mm hex
+standoffs** (5 mm across flats, 6 mm male stud) carry the board. **The back-plate inserts are M2.5**:
+Bradley threaded a physical M2.5 screw into them (2026-11-02). Each male stud threads into an insert,
+the hex shoulder seats on the back plate, and an M2.5 screw goes through the case back into the
+standoff's female end. That leaves a 12 mm bay under the back plate for the battery (10 mm, so only
+2 mm spare before swell allowance), PN532 and speaker. Shown in `case_assembly.FCStd` (K2R-12 Fixed
+joints). Still open: the inserts' usable depth (must take the 6 mm stud).
 Battery, PN532 and speaker are done: caliper/manual values are in Params and their filler models exist. Still **placeholders** (modelled, not measured): the
 JST plug `BatConnW/H/L`, `BatteryWireDia` and the connector notch sizes `*NotchW/D/H`.
 
@@ -60,7 +65,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | ~~PcbStackHeight~~ | — | not needed | Board | superseded: the back plate covers the components; use `BoardEnvelopeT` (14 mm, glass → back plate) |
 | PcbHoleSpanX | Length | 56.15 mm | Board | brd: M1–M4 hole centres, symmetric about the board centre |
 | PcbHoleSpanY | Length | 94.50 mm | Board | brd: M1–M4 |
-| PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; M3 also passes) |
+| PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; the back-plate inserts behind it are M2.5, confirmed 2026-11-02) |
 | BoardEnvelopeW / BoardEnvelopeL / BoardEnvelopeT | Length | 68 / 105 / 14 mm | Board | **calipers (Bradley)**: assembled MaTouch unit (LCD + PCB + black back plate with brass inserts, photo `~/Downloads/IMG_0832.jpeg`). W along X, L along Y. Distinct from PcbWidth/PcbLength (bare PCB, .brd) |
 | BoardEnvelopeCornerRadius | Length | 3.0 mm | Board | **calipers (Bradley)**: plan-view corner radius of the assembled unit |
 | UsbUartPosY / UsbNativePosY | Length | +4.62 / +16.29 mm | Ports | brd: USB-C centres on the **+X long edge**, from board centre |
@@ -75,9 +80,12 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | ConnNotchOverrun | Length | 1.0 mm | Ports | geometric: how far each notch sketch overshoots the slab edge so the cut is clean (not a fit clearance) |
 | SdSlotPosX | Length | −10.0 mm | Ports | brd: microSD on the **−Y short edge** (from the package's locating holes; verify) |
 | MabeePosX (I2C / GPIO) | Length | −1.16 / −14.27 mm | Ports | brd: J1/J2 HY2.0-4P right-angle on the **+Y short edge**, internal only |
-| ~~StandoffHeight~~ | — | not needed | Mounting | superseded: no standoffs; the back plate sits on flat bosses/landing pads on the case back |
-| ScrewSize | — | **ASK** | Mounting | thread of the back plate's brass inserts (M2.5 or M3?) and their usable depth; sets the screw length and the case-back hole + counterbore (`BoltHoleClearance`) |
-| BoardPadHeight | Length | TBD (design) | Mounting | height of the case-back landing pads under the back plate; leaves room for back-plate notch connectors/cables. A design value, not a measurement |
+| StandoffHeight | Length | 12.0 mm | Mounting | Bradley 2026-11-02: M2.5 hex standoff body length (back plate → case back inner face). Sets the rear-bay depth (battery 10 mm leaves 2 mm) |
+| StandoffHexAF | Length | 5.0 mm | Mounting | standoff hex across flats (seat sizing in the case back) |
+| StandoffStudLength | Length | 6.0 mm | Mounting | male stud into the back-plate brass insert. Insert usable depth still to confirm ≥ this |
+| ScrewSize | — | **M2.5** | Mounting | Bradley 2026-11-02: an M2.5 screw threaded into the back-plate inserts. M2.5 screw through the case back into the standoff's female end; hole = M2.5 + `BoltHoleClearance`, counterbored for the head. **Screw: M2.5 × 8 ISO 14579 socket head** (Bradley 2026-11-02): 2 mm plastic + 6 mm in the standoff's ≈8.8 mm female thread |
+| CaseBackScrewSeat | Length | 2.0 mm | Mounting | Bradley 2026-11-02 (assumption): plastic under each screw head, counterbore floor → standoff end. In Params (K2R-13); drives the K2R-14 screw joints. The case back at each screw must be ≥ CaseBackScrewSeat + head height (2.5 mm) ≈ 4.5 mm, more than FloorThick (2.4), so each screw needs a local boss around its counterbore |
+| ~~BoardPadHeight~~ | — | not needed | Mounting | superseded 2026-11-02: the standoffs set the gap (`StandoffHeight`) |
 | Pn532BoardL / W / T | Length | 42.7 / 40.4 / 4.0 mm | RFID | Elechouse `PN532_-Manual_V3.pdf` p.2 drawing: L 42.7 runs parallel to the SCK…RSTO pin row (model X); W 40.4 runs along the I2C-header edge (model Y). T 4 mm is the manual's module thickness |
 | Pn532CornerRadius | Length | 5.0 mm | RFID | **Bradley's presumption** (not dimensioned in the manual) |
 | Pn532HoleInset | Length | 5.0 mm | RFID | **Bradley's presumption**: centre of each mounting hole 5 mm from both adjacent edges. Two holes, diagonal corners (manual photos: top-left / bottom-right as drawn). For the case bosses; **not cut in the filler** |
@@ -108,7 +116,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | BoardPocketClearance | Length | 0.3 mm | Clearance | MaTouch PCB/LCD ↔ tray inner wall, per side |
 | ScreenOpeningClearance | Length | 0.2 mm | Clearance | LCD glass ↔ bezel opening, per side |
 | ShellLipClearance | Length | 0.25 mm | Clearance | bezel lip ↔ tray groove |
-| BoltHoleClearance | Length | 0.3 mm | Clearance | M3 screw ↔ boss hole, on diameter |
+| BoltHoleClearance | Length | 0.3 mm | Clearance | M2.5 screw ↔ case-back hole, on diameter |
 | PortCutoutClearance | Length | 0.5 mm | Clearance | USB-C plug overmold ↔ cutout, per side |
 | SdCutoutClearance | Length | 0.5 mm | Clearance | microSD card ↔ slot cutout |
 | Pn532PocketClearance | Length | 0.3 mm | Clearance | PN532 board ↔ its pocket |
@@ -124,9 +132,9 @@ One clearance Param per mating interface. None is reused (global rule 4).
 **Body `BottomTray`**
 1. Datum `TrayFloorPlane` = XY (offset 0)
 2. Sketch `TrayOutline`: bezel section (PCB + 2×(BoardPocketClearance+WallThick)) → grip → foot, one closed profile
-3. Pad `TrayShell` (derived height: FloorThick + BoardPadHeight + BoardEnvelopeT − TopThickness; the rear-mounted PN532, speaker and battery may need more depth, resolved in layout)
+3. Pad `TrayShell` (derived height: FloorThick + StandoffHeight + BoardEnvelopeT − TopThickness; the rear-mounted PN532, speaker and battery live in the StandoffHeight bay)
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
-5. Sketch `BoardPads` (4 points on the back plate's brass-insert positions, PcbHoleSpanX/Y) → Pad landing pads `BoardPadHeight` → screw holes **through the case back** (insert thread + BoltHoleClearance, counterbored for the screw head). The screws thread into the back plate's brass inserts; no standoffs.
+5. Sketch `StandoffSeats` (4 points at ±PcbHoleSpanX/2, ±PcbHoleSpanY/2) → shallow locating seats for the standoff ends (StandoffHexAF) → M2.5 screw holes **through the case back** (M2.5 + BoltHoleClearance, counterbored for the screw head, CaseBackScrewSeat of plastic left under the head, local boss so the head is recessed). Stack: case back → M2.5 screw → standoff female end; standoff male stud → back-plate brass insert.
 6. Rear RFID seat: Sketch `Pn532Seat` → bosses/ribs holding the PN532 behind a thin antenna wall, facing outward toward spool tags
 7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) through the case wall over the cone opening. **The speaker is held with double-sided adhesive tape (Bradley, 2026-10-31): no screw holes or bosses**, just a flat landing face and the sound slots. Amp is onboard, so no amp-board bosses. Leave routing room for the 160 mm lead + connector to the board's SPK socket.
 7b. Rear `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector. Add ventilation slots in available speaker/battery regions while preserving battery retention and shell strength.

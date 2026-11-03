@@ -1,0 +1,67 @@
+# K2R-13-mounting_params.FCMacro
+#
+# Adds the board-mounting Params (group "Mounting") to k2-RFID-Case/Params.FCStd.
+# Run K2R-00 first. Idempotent: existing properties are never overwritten.
+#
+# Source: Bradley, 2026-11-02. The MaTouch back-plate brass inserts are M2.5 (a physical M2.5 screw
+# threaded in). The board stands on four M2.5 x 12 hex standoffs (5 mm AF, 6 mm male stud).
+# An M2.5 x 8 ISO 14579 socket-head screw goes through the case back into each standoff's
+# female end; Bradley's working assumption is 2 mm of plastic under the screw head, in a
+# recessed (counterbored) hole.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+G = "Mounting"
+B = " (Bradley, 2026-11-02)"
+PARAMS = [
+    ("StandoffHeight", L, 12.0, "M2.5 hex standoff body length, back plate -> case-back inner face. "
+                                "Sets the rear-bay depth." + B),
+    ("StandoffHexAF", L, 5.0, "Standoff hex across flats (seat sizing in the case back)." + B),
+    ("StandoffStudLength", L, 6.0, "Standoff male stud into the back-plate M2.5 insert." + B),
+    ("CaseBackScrewSeat", L, 2.0, "Plastic thickness under each case-back screw head (counterbore "
+                                  "floor -> standoff end). Drives the K2R-14 screw joints and, later, "
+                                  "the case-back screw bosses." + B),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if not os.path.exists(PARAMS_PATH):
+        raise RuntimeError(f"{PARAMS_PATH} not found. Run K2R-00-bootstrap_params first.")
+    doc = App.openDocument(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    raise RuntimeError("Params.FCStd has no VarSet. Run K2R-00-bootstrap_params first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-13: mounting Params in {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")

@@ -4,6 +4,9 @@
 # Session-in-progress snapshots (timestamped working state, not committed)
 *.Session-*.FCStd
 
+# Bradley's manual backup copies (not tracked)
+RoughCase_backup.FCStd
+
 # Slicer output (regenerable)
 gcode/*
 !gcode/.gitkeep

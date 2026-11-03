@@ -193,6 +193,9 @@ def main():
         print(e)
         return 2
 
+    # Exact filenames only: listed in .gitignore too. Keep the two in sync.
+    UNTRACKED_BACKUPS = {"RoughCase_backup.FCStd"}
+
     fcstd_files = []
     for root, dirs, files in os.walk(PROJECT_ROOT):
         # skip venv/git/etc
@@ -202,6 +205,9 @@ def main():
             if f.lower().endswith(".fcstd"):
                 # skip session snapshots
                 if "Session-" in f:
+                    continue
+                # skip Bradley's untracked manual backups (gitignored; Bradley 2026-11-03)
+                if f in UNTRACKED_BACKUPS:
                     continue
                 fcstd_files.append(os.path.join(root, f))
 

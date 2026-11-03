@@ -63,6 +63,6 @@ Open questions for Bradley (calipers):
 1. **Board stack height:** back of the tallest component to the glass face (the `.brd` is 2D).
 2. **Speaker** flange outline and body depth.
 3. Native-USB, microSD, Reset/Boot: open cutouts, or covered (pin-hole for Reset)?
-4. Screws: M2.5 (what the holes are sized for) or M3 (the prototype's standoffs; 3.2 mm holes pass M3)?
+4. ~~Screws: M2.5 or M3?~~ **Answered 2026-11-02: M2.5.** A physical M2.5 screw threads into the back-plate inserts. The board stands on M2.5 × 12 hex standoffs (stud into the inserts, M2.5 screw through the case back).
 5. Exact rear stack/clearance, RFID symbol position, and ventilation-slot pattern after checking
    speaker, battery, board, and reader envelopes together.

@@ -1,0 +1,170 @@
+# K2R-14 — Fasten the four M2.5 case-back screws into the standoffs' female ends
+#
+# Document: case_assembly (Assembly workbench, FreeCAD 1.1.x). Run K2R-12 (standoffs seated) and
+# K2R-13 (CaseBackScrewSeat Param) first.
+#
+# For each Fasteners-workbench screw in the Assembly (anything with Diameter that is not a
+# PCBStandoff), creates one Fixed joint:
+#   nearest seated standoff's FEMALE end-face circle  <->  screw head-underside (bearing) circle
+# with the joint offset bound to <<Params>>#VarSet.CaseBackScrewSeat, so the head sits that far
+# below the standoff end (= plastic under the head). Bradley 2026-11-02: Fixed, not Screw joints;
+# a Screw joint leaves the spin (and so the seated depth) free.
+#
+# Edges are found geometrically each run, then referenced by name. Re-run if a fastener's size or
+# the board filler changes. The joint direction/offset sign is checked after solving and corrected.
+#
+# Idempotent: deletes joints this macro created (Label prefix "ScrewFix_") and any half-made
+# Cylindrical/Screw joints (one side empty) on a standoff or screw. Does NOT save.
+
+import FreeCAD as App
+import JointObject
+import UtilsAssembly
+
+DOC_NAME = "case_assembly"
+PREFIX = "ScrewFix_"
+SEAT_EXPR = "<<Params>>#VarSet.CaseBackScrewSeat"
+TOL = 0.05
+
+doc = App.getDocument(DOC_NAME)
+asm = doc.getObject("Assembly")
+seat = App.getDocument("Params").getObject("VarSet").CaseBackScrewSeat.Value
+jg = UtilsAssembly.getJointGroup(asm)
+
+
+def circles(shape):
+    for i, e in enumerate(shape.Edges):
+        if e.Curve.TypeId == "Part::GeomCircle":
+            yield "Edge%d" % (i + 1), e.Curve
+
+
+def axial(shape, v, axis):
+    return v.dot(axis)
+
+
+def extremes(shape, axis):
+    vals = [v.Point.dot(axis) for v in shape.Vertexes]
+    return min(vals), max(vals)
+
+
+standoffs = [o for o in asm.Group if getattr(o, "Type", "") == "PCBStandoff"]
+screws = [o for o in asm.Group
+          if hasattr(o, "Diameter") and getattr(o, "Type", "") != "PCBStandoff" and hasattr(o, "Shape")]
+if len(standoffs) != 4 or len(screws) != 4:
+    raise RuntimeError("K2R-14: expected 4 standoffs and 4 screws, found %d / %d"
+                       % (len(standoffs), len(screws)))
+
+seated = {j.Reference2[0].Name for j in jg.Group
+          if j.Label.startswith("StandoffFix_") and getattr(j, "Reference2", None)}
+missing = [s.Label for s in standoffs if s.Name not in seated]
+if missing:
+    raise RuntimeError("K2R-14: run K2R-12 first; not seated: %s" % missing)
+
+
+def standoff_end(so):
+    """Return (edge_name, centre, outward_axis): the female end-face outer circle (r>2 at a part
+    extreme, on the end opposite the male stud), axis pointing out of the female end."""
+    cs = list(circles(so.Shape))
+    ax = cs[0][1].Axis
+    lo, hi = extremes(so.Shape, ax)
+    # male stud end: the extreme that has only small (thread) circles
+    at = lambda z: [c for _, c in cs if abs(c.Center.dot(ax) - z) < TOL]
+    female_z = lo if any(c.Radius > 2.0 for c in at(lo)) else hi
+    out = ax if female_z == hi else -ax
+    for n, c in cs:
+        if c.Radius > 2.0 and abs(c.Center.dot(ax) - female_z) < TOL:
+            return n, c.Center, out
+    raise RuntimeError("K2R-14: no female end circle on %s" % so.Label)
+
+
+def screw_head(sc):
+    """Return (edge_name, centre, tip_point): head-underside outer circle = largest circle that is
+    coplanar+coaxial with a shank-size circle and not at either end of the screw."""
+    cs = list(circles(sc.Shape))
+    rmaj = max(c.Radius for _, c in cs)
+    ax = cs[0][1].Axis
+    lo, hi = extremes(sc.Shape, ax)
+    best = None
+    for n, c in cs:
+        z = c.Center.dot(ax)
+        if min(abs(z - lo), abs(z - hi)) < 1.0 or c.Radius < 1.8:
+            continue
+        if any(1.0 < o.Radius < 1.6 and (o.Center - c.Center).Length < TOL for _, o in cs):
+            if best is None or c.Radius > best[1].Radius:
+                best = (n, c)
+    if best is None:
+        raise RuntimeError("K2R-14: no head-underside circle on %s" % sc.Label)
+    z = best[1].Center.dot(ax)
+    tip_z = lo if abs(z - lo) > abs(z - hi) else hi
+    tip = best[1].Center + ax * (tip_z - z)
+    return best[0], best[1].Center, tip
+
+
+# Clean up: our old joints + half-made Cylindrical/Screw joints on fasteners
+fast = {o.Name for o in standoffs + screws}
+for j in list(jg.Group):
+    if j.Label.startswith(PREFIX) or j.Label.startswith("FixedFix_"):  # FixedFix_ = mangled first run
+        doc.removeObject(j.Name)
+        continue
+    if getattr(j, "JointType", "") in ("Cylindrical", "Screw"):
+        r1, r2 = getattr(j, "Reference1", None), getattr(j, "Reference2", None)
+        half = not (UtilsAssembly.isRefValid(r1, 2) and UtilsAssembly.isRefValid(r2, 2))
+        touches = any(r and r[0].Name in fast for r in (r1, r2)) or (r1 is None and r2 is None)
+        if half and touches:
+            App.Console.PrintMessage("K2R-14: removing half-made joint %s\n" % j.Label)
+            doc.removeObject(j.Name)
+
+fixed_idx = JointObject.JointTypes.index("Fixed")
+ends = {so.Name: standoff_end(so) for so in standoffs}
+used = set()
+report = []
+
+
+def check(so_name, sc):
+    en, ec, out = standoff_end(doc.getObject(so_name))
+    hn, hc, tip = screw_head(sc)
+    gap = (ec - hc).dot(out) * -1.0          # + when the head is outside the female end
+    into = (tip - hc).dot(out) < 0           # tip points back into the standoff
+    return gap, into
+
+
+for sc in screws:
+    hn, hc, _ = screw_head(sc)
+    so_name = min((n for n in ends if n not in used),
+                  key=lambda n: ((ends[n][1] - hc) - ends[n][2] * (ends[n][1] - hc).dot(ends[n][2])).Length)
+    used.add(so_name)
+    so = doc.getObject(so_name)
+    en = ends[so_name][0]
+
+    j = jg.newObject("App::FeaturePython", "Joint")
+    JointObject.Joint(j, fixed_idx)
+    if App.GuiUp:
+        JointObject.ViewProviderJoint(j.ViewObject)
+    j.Proxy.setJointConnectors(j, [[so, [en, en]], [sc, [hn, hn]]])
+    # Label AFTER the joint type is set: Joint() rewrites joint-type words in the Label
+    # ("Screw" -> "Fixed"), which turned "ScrewFix_M2.5x8-Screw" into "FixedFix_M2.5x8-Fixed".
+    j.Label = PREFIX + sc.Label
+
+    ok = False
+    for flip in (False, True):
+        for sign in ("", "-"):
+            off = App.Placement()
+            if flip:
+                off.Rotation = App.Rotation(App.Vector(1, 0, 0), 180)
+            j.Offset2 = off
+            j.setExpression(".Offset2.Base.z", sign + SEAT_EXPR)
+            doc.recompute()
+            JointObject.solveIfAllowed(asm)
+            doc.recompute()
+            gap, into = check(so_name, sc)
+            if into and abs(gap - seat) < 0.01:
+                ok = True
+                break
+        if ok:
+            break
+    j.Label = PREFIX + sc.Label  # re-assert after the solve loop
+    if not ok:
+        raise RuntimeError("K2R-14: could not seat %s (gap %.3f, into %s)" % (sc.Label, gap, into))
+    report.append((j.Label, so.Label, en, hn, gap))
+
+for r in report:
+    App.Console.PrintMessage("K2R-14: %s  %s.%s <-> %s, gap %.3f\n" % r)

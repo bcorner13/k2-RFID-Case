@@ -1,0 +1,109 @@
+# K2R-12 — Fasten the four M2.5 standoffs (M2.5 x 12, 5 AF; Bradley 2026-11-02, inserts are M2.5) into the MaTouch board's mounting holes
+#
+# Document: case_assembly (Assembly workbench, FreeCAD 1.1.x)
+# For each PCBStandoff in the Assembly, creates one Fixed joint:
+#   standoff stud-root circle (hex shoulder / male-stud transition)
+#   <-> nearest mounting-hole circle on the board's BACK face (back plate, Z = BoardEnvelopeT local)
+# Result: hex shoulder seated on the back plate, male thread inside the hole.
+#
+# Edges are found geometrically each run (no hard-coded EdgeNN), then referenced by name, which is
+# what the Assembly joint needs. If the board filler is rebuilt and its edge numbering changes, re-run.
+#
+# Idempotent: deletes joints this macro created (Label prefix "StandoffFix_") and recreates them.
+# Does NOT touch other joints (e.g. GroundedJoint, Bradley's Screw001). Does NOT save.
+
+import FreeCAD as App
+import JointObject
+import UtilsAssembly
+
+DOC_NAME = "case_assembly"
+BOARD = "MaTouchBoard"
+PREFIX = "StandoffFix_"
+TOL = 0.05
+
+doc = App.getDocument(DOC_NAME)
+asm = doc.getObject("Assembly")
+board = doc.getObject(BOARD)
+if asm is None or board is None:
+    raise RuntimeError("K2R-12: Assembly or MaTouchBoard link missing in case_assembly")
+
+params = App.getDocument("Params").getObject("VarSet")
+hole_r = params.PcbHoleDrill.Value / 2.0
+back_z = params.BoardEnvelopeT.Value
+
+
+def circles(shape):
+    for i, e in enumerate(shape.Edges):
+        if e.Curve.TypeId == "Part::GeomCircle":
+            yield "Edge%d" % (i + 1), e.Curve
+
+
+# Board back-face holes: names from the linked Body (local coords), positions from the link (global)
+local = board.LinkedObject.Shape
+holes = []
+for name, c in circles(local):
+    if abs(c.Radius - hole_r) < TOL and abs(c.Center.z - back_z) < TOL:
+        holes.append((name, board.Shape.getElement(name).Curve.Center))
+if len(holes) != 4:
+    raise RuntimeError("K2R-12: expected 4 back-face holes, found %d" % len(holes))
+
+
+def is_stud_root(shape, name):
+    c = shape.getElement(name).Curve
+    bb = shape.BoundBox
+    ax = c.Axis
+    # project centre onto axis extremes: stud root is interior (not at a bounding end)
+    ends = [bb.ZMin, bb.ZMax] if abs(ax.z) > 0.9 else ([bb.XMin, bb.XMax] if abs(ax.x) > 0.9 else [bb.YMin, bb.YMax])
+    coord = c.Center.z if abs(ax.z) > 0.9 else (c.Center.x if abs(ax.x) > 0.9 else c.Center.y)
+    return min(abs(coord - e) for e in ends) > 1.0
+
+
+def find_stud_root(shape):
+    """Thread circle (0.5<r<2) coaxial+coplanar with a hex circle (r>2), not at either end of the part.
+    The female end also has a hex circle + tap circle, but it sits at the part's extreme.
+    Radii: M2.5 thread ~1.0-1.25 / hex 2.74; M3 thread ~1.2-1.5 / hex 3.29."""
+    cs = list(circles(shape))
+    big = [c for _, c in cs if c.Radius > 2.0]
+    for name, c in cs:
+        if 0.5 < c.Radius < 2.0 and any((b.Center - c.Center).Length < TOL for b in big):
+            if is_stud_root(shape, name):
+                return name
+    return None
+
+
+# Remove previous joints from this macro
+jg = UtilsAssembly.getJointGroup(asm)
+for j in list(jg.Group):
+    if j.Label.startswith(PREFIX):
+        doc.removeObject(j.Name)
+
+standoffs = [o for o in asm.Group if getattr(o, "Type", "") == "PCBStandoff"]
+if len(standoffs) != 4:
+    raise RuntimeError("K2R-12: expected 4 standoffs in the Assembly, found %d" % len(standoffs))
+
+fixed_idx = JointObject.JointTypes.index("Fixed")
+used = set()
+report = []
+for so in standoffs:
+    stud = find_stud_root(so.Shape)
+    if stud is None:
+        raise RuntimeError("K2R-12: no stud-root circle found on %s" % so.Label)
+    sc = so.Shape.getElement(stud).Curve.Center
+    hname, hc = min(((n, c) for n, c in holes if n not in used),
+                    key=lambda nc: (App.Vector(nc[1].x, nc[1].y, 0) - App.Vector(sc.x, sc.y, 0)).Length)
+    used.add(hname)
+
+    j = jg.newObject("App::FeaturePython", "Joint")
+    j.Label = PREFIX + so.Label
+    JointObject.Joint(j, fixed_idx)
+    if App.GuiUp:
+        JointObject.ViewProviderJoint(j.ViewObject)
+    # Reference 1 = grounded board (stays put), Reference 2 = standoff (moves)
+    j.Proxy.setJointConnectors(j, [[board, [hname, hname]], [so, [stud, stud]]])
+    report.append((j.Label, hname, so.Label, stud))
+
+JointObject.solveIfAllowed(asm)
+doc.recompute()
+
+for r in report:
+    App.Console.PrintMessage("K2R-12: %s  board.%s <-> %s.%s\n" % r)
