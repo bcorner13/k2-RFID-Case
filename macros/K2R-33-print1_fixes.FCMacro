@@ -9,7 +9,7 @@
 #      end (away from the shelf / lead gap, so the gap stays where it is).
 #   4. Outside chamfer round the microSD slot ("1-2 mm"): SdSlotChamfer 1.5 at SdSlotChamferAngle
 #      45, built by K2R-26 (tapered pocket from the outer wall face). Run K2R-26 after this.
-# Battery MOVE: on hold (Bradley, 2026-11-04). Not done here.
+# Battery location stays (Bradley, 2026-11-04: "battery location is fine. just needed that slight lengthening").
 #
 # Params changes go through the VarSet; 1 and 3 are applied to the existing BottomTray sketches
 # in place (K2R-20 builds them the same way now, so a K2R-20 re-run gives the same result; a full
