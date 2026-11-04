@@ -1,0 +1,279 @@
+# K2R-16-power_switch_component.FCMacro
+#
+# Rough filler for the Gebildet 8 mm latching push-button power switch (K2R-15 "Power" Params).
+# New file PowerSwitch.FCStd, two Bodies, every value bound to <<Params>>#VarSet:
+#   Body "PowerSwitch" (Z 0 = flange underside = OUTER face of the case wall; +Z = outside):
+#     - ThreadCore: circle on XY_Plane, padded PowerSwitchBodyL toward -Z.
+#     - Thread:     60-deg profile on XZ_Plane, SubtractiveHelix (pitch PowerSwitchThreadPitch,
+#                   depth PowerSwitchThreadDepth), over the whole body length.
+#     - Flange:     circle on XY_Plane, padded PowerSwitchFlangeT toward +Z.
+#     - Cap:        circle on datum CapBasePlane (Z = FlangeT), padded PowerSwitchCapH.
+#     - Leads:      two circles on datum BodyEndPlane (Z = -BodyL), padded PowerSwitchWireStubL (-Z).
+#   Body "PowerSwitchNut" (ISO 8675-style thin hex nut, internal thread to match):
+#     - datum NutTopPlane at Z = -PowerSwitchPanelThick (the wall's inner face).
+#     - hexagon (across flats PowerSwitchNutAF, flats facing +/-Y) + minor-diameter bore,
+#       padded PowerSwitchNutT toward -Z; internal 60-deg SubtractiveHelix.
+# Sketches attach to origin planes or datums only. Idempotent: wipes and re-adds sketch geometry.
+# Creates PowerSwitch.FCStd on disk on first run (cross-doc expressions need a saved owner doc);
+# later runs do NOT save.
+
+import os
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "PowerSwitch.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+NEED = ["PowerSwitchThreadDia", "PowerSwitchThreadPitch", "PowerSwitchThreadDepth",
+        "PowerSwitchThreadAngle", "PowerSwitchThreadOverrun", "PowerSwitchBodyL",
+        "PowerSwitchFlangeDia", "PowerSwitchFlangeT", "PowerSwitchCapDia", "PowerSwitchCapH",
+        "PowerSwitchPanelThick", "PowerSwitchNutAF", "PowerSwitchNutT", "PowerSwitchWireDia",
+        "PowerSwitchWirePitch", "PowerSwitchWireStubL"]
+missing = [n for n in NEED if n not in pvs.PropertiesList]
+if missing:
+    raise RuntimeError(f"Params VarSet is missing {missing}. Run K2R-15 first.")
+params.recompute()
+pv = {n: getattr(pvs, n).Value for n in NEED}
+
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET) if os.path.exists(TARGET) else App.newDocument("PowerSwitch")
+if doc.Partial:
+    raise RuntimeError("PowerSwitch is only partly loaded (via a link). Open it fully first.")
+if not doc.FileName:
+    doc.saveAs(TARGET)
+
+V = App.Vector
+Z = V(0, 0, 1)
+
+
+def get_body(name, label):
+    b = doc.getObject(name)
+    if b is None:
+        b = doc.addObject("PartDesign::Body", name)
+    b.Label = label
+    return b
+
+
+def origin(body, role):
+    return [o for o in body.Origin.OriginFeatures if o.Role == role][0]
+
+
+def get_or_new(body, type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+def reset_sketch(sk, support):
+    sk.AttachmentSupport = [(support, "")]
+    sk.MapMode = "FlatFace"
+    for path, _ in list(sk.ExpressionEngine):
+        sk.setExpression(path, None)
+    sk.deleteAllGeometry()
+
+
+def bind(sk, c, expr):
+    sk.setExpression(f"Constraints[{c}]", expr)
+
+
+def check(sk):
+    doc.recompute()
+    sk.solve()   # success code only; DoF is read explicitly
+    if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+            or sk.ConflictingConstraints or sk.MalformedConstraints):
+        raise RuntimeError(f"{sk.Name}: DoF={sk.DoF} redundant={sk.RedundantConstraints} "
+                           f"conflicting={sk.ConflictingConstraints} malformed={sk.MalformedConstraints}")
+
+
+def datum(body, name, support, offset_expr):
+    dp = get_or_new(body, "PartDesign::Plane", name)
+    dp.AttachmentSupport = [(support, "")]
+    dp.MapMode = "FlatFace"
+    dp.setExpression("AttachmentOffset.Base.z", offset_expr)
+    return dp
+
+
+def centred_circle(sk, dia, expr):
+    sk.addGeometry(Part.Circle(V(0, 0, 0), Z, dia / 2), False)
+    g = sk.GeometryCount - 1
+    sk.addConstraint(Sketcher.Constraint("Coincident", g, 3, -1, 1))
+    bind(sk, sk.addConstraint(Sketcher.Constraint("Diameter", g, dia)), expr)
+    return g
+
+
+def pad(body, name, profile, length_expr, reversed_):
+    f = get_or_new(body, "PartDesign::Pad", name)
+    f.Profile = profile
+    f.Type = "Length"
+    f.Reversed = reversed_
+    f.setExpression("Length", length_expr)
+    body.Tip = f
+    doc.recompute()
+    return f
+
+
+def thread_profile(sk, apex_x, base_x, z0, apex_expr, base_expr, z0_expr):
+    """60-deg triangle in an XZ sketch (sketch x = radius, sketch y = Z): apex A at (apex_x, z0),
+    base B/C on the vertical line x = base_x. Fully constrained, 6 DoF removed."""
+    half = abs(base_x - apex_x) * math.tan(math.radians(pv["PowerSwitchThreadAngle"]) / 2)
+    a, b, c = V(apex_x, z0, 0), V(base_x, z0 + half, 0), V(base_x, z0 - half, 0)
+    sk.addGeometry(Part.LineSegment(a, b), False)   # 0 A->B
+    sk.addGeometry(Part.LineSegment(b, c), False)   # 1 B->C
+    sk.addGeometry(Part.LineSegment(c, a), False)   # 2 C->A
+    sk.addConstraint(Sketcher.Constraint("Coincident", 0, 2, 1, 1))
+    sk.addConstraint(Sketcher.Constraint("Coincident", 1, 2, 2, 1))
+    sk.addConstraint(Sketcher.Constraint("Coincident", 2, 2, 0, 1))
+    sk.addConstraint(Sketcher.Constraint("Vertical", 1))
+    sk.addConstraint(Sketcher.Constraint("Equal", 0, 2))
+    bind(sk, sk.addConstraint(Sketcher.Constraint("Angle", 2, 2, 0, 1,
+                                                  math.radians(pv["PowerSwitchThreadAngle"]))),
+         P + "PowerSwitchThreadAngle")
+    bind(sk, sk.addConstraint(Sketcher.Constraint("DistanceX", -1, 1, 0, 1, apex_x)), apex_expr)
+    bind(sk, sk.addConstraint(Sketcher.Constraint("DistanceX", -1, 1, 1, 1, base_x)), base_expr)
+    bind(sk, sk.addConstraint(Sketcher.Constraint("DistanceY", -1, 1, 0, 1, z0)), z0_expr)
+
+
+def helix(body, name, profile, height_expr):
+    h = get_or_new(body, "PartDesign::SubtractiveHelix", name)
+    h.Profile = profile
+    h.ReferenceAxis = (profile, ["V_Axis"])
+    h.Mode = "pitch-height-angle"
+    h.setExpression("Pitch", P + "PowerSwitchThreadPitch")
+    h.setExpression("Height", height_expr)
+    h.Angle = 0
+    h.LeftHanded = False
+    h.Reversed = False
+    body.Tip = h
+    doc.recompute()
+    return h
+
+
+R = pv["PowerSwitchThreadDia"] / 2
+DEP = pv["PowerSwitchThreadDepth"]
+OVR = pv["PowerSwitchThreadOverrun"]
+
+# ================================ switch body ================================================
+sw = get_body("PowerSwitch", "PowerSwitch")
+sxy, sxz = origin(sw, "XY_Plane"), origin(sw, "XZ_Plane")
+
+core_sk = get_or_new(sw, "Sketcher::SketchObject", "ThreadCoreSketch")
+reset_sketch(core_sk, sxy)
+centred_circle(core_sk, 2 * R, P + "PowerSwitchThreadDia")
+check(core_sk)
+pad(sw, "ThreadCore", core_sk, P + "PowerSwitchBodyL", True)
+
+thr_sk = get_or_new(sw, "Sketcher::SketchObject", "ThreadProfile")
+reset_sketch(thr_sk, sxz)
+thread_profile(thr_sk, R - DEP, R + OVR, -pv["PowerSwitchBodyL"],
+               f"{P}PowerSwitchThreadDia / 2 - {P}PowerSwitchThreadDepth",
+               f"{P}PowerSwitchThreadDia / 2 + {P}PowerSwitchThreadOverrun",
+               f"-{P}PowerSwitchBodyL")
+check(thr_sk)
+helix(sw, "Thread", thr_sk, P + "PowerSwitchBodyL")
+
+fl_sk = get_or_new(sw, "Sketcher::SketchObject", "FlangeSketch")
+reset_sketch(fl_sk, sxy)
+centred_circle(fl_sk, pv["PowerSwitchFlangeDia"], P + "PowerSwitchFlangeDia")
+check(fl_sk)
+pad(sw, "Flange", fl_sk, P + "PowerSwitchFlangeT", False)
+
+cap_dp = datum(sw, "CapBasePlane", sxy, P + "PowerSwitchFlangeT")
+cap_sk = get_or_new(sw, "Sketcher::SketchObject", "CapSketch")
+reset_sketch(cap_sk, cap_dp)
+centred_circle(cap_sk, pv["PowerSwitchCapDia"], P + "PowerSwitchCapDia")
+check(cap_sk)
+pad(sw, "Cap", cap_sk, P + "PowerSwitchCapH", False)
+
+end_dp = datum(sw, "BodyEndPlane", sxy, f"-{P}PowerSwitchBodyL")
+wk = get_or_new(sw, "Sketcher::SketchObject", "LeadsSketch")
+reset_sketch(wk, end_dp)
+wp, wd = pv["PowerSwitchWirePitch"] / 2, pv["PowerSwitchWireDia"]
+wk.addGeometry(Part.Circle(V(-wp, 0, 0), Z, wd / 2), False)
+wk.addGeometry(Part.Circle(V(wp, 0, 0), Z, wd / 2), False)
+wk.addConstraint(Sketcher.Constraint("PointOnObject", 0, 3, -1))
+wk.addConstraint(Sketcher.Constraint("Symmetric", 0, 3, 1, 3, -1, 1))
+wk.addConstraint(Sketcher.Constraint("Equal", 0, 1))
+bind(wk, wk.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, 1, 3, 2 * wp)), P + "PowerSwitchWirePitch")
+bind(wk, wk.addConstraint(Sketcher.Constraint("Diameter", 0, wd)), P + "PowerSwitchWireDia")
+check(wk)
+leads = pad(sw, "Leads", wk, P + "PowerSwitchWireStubL", True)
+
+# ================================ nut ========================================================
+nut = get_body("PowerSwitchNut", "PowerSwitchNut")
+nxy, nxz = origin(nut, "XY_Plane"), origin(nut, "XZ_Plane")
+top_dp = datum(nut, "NutTopPlane", nxy, f"-{P}PowerSwitchPanelThick")
+
+hx = get_or_new(nut, "Sketcher::SketchObject", "NutHexSketch")
+reset_sketch(hx, top_dp)
+af = pv["PowerSwitchNutAF"]
+rc = af / math.sqrt(3)                         # circumradius
+pts = [V(rc * math.cos(math.radians(60 * i)), rc * math.sin(math.radians(60 * i)), 0) for i in range(6)]
+for i in range(6):
+    hx.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 6]), False)       # 0..5
+hx.addGeometry(Part.Circle(V(0, 0, 0), Z, rc), True)                         # 6 construction
+for i in range(6):
+    hx.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 6, 1))
+    hx.addConstraint(Sketcher.Constraint("PointOnObject", i, 1, 6))
+hx.addConstraint(Sketcher.Constraint("Coincident", 6, 3, -1, 1))
+for i in range(1, 6):
+    hx.addConstraint(Sketcher.Constraint("Equal", 0, i))
+hx.addConstraint(Sketcher.Constraint("Horizontal", 1))                       # edge 1 = top flat
+bind(hx, hx.addConstraint(Sketcher.Constraint("Distance", -1, 1, 1, af / 2)), f"{P}PowerSwitchNutAF / 2")
+centred_circle(hx, 2 * (R - DEP), f"{P}PowerSwitchThreadDia - 2 * {P}PowerSwitchThreadDepth")
+check(hx)
+pad(nut, "NutBody", hx, P + "PowerSwitchNutT", True)
+
+nthr = get_or_new(nut, "Sketcher::SketchObject", "NutThreadProfile")
+reset_sketch(nthr, nxz)
+nz0 = -pv["PowerSwitchPanelThick"] - pv["PowerSwitchNutT"]
+thread_profile(nthr, R, R - DEP - OVR, nz0,
+               f"{P}PowerSwitchThreadDia / 2",
+               f"{P}PowerSwitchThreadDia / 2 - {P}PowerSwitchThreadDepth - {P}PowerSwitchThreadOverrun",
+               f"-{P}PowerSwitchPanelThick - {P}PowerSwitchNutT")
+check(nthr)
+nh = helix(nut, "NutThread", nthr, P + "PowerSwitchNutT")
+
+for b, tip in ((sw, leads), (nut, nh)):
+    for o in b.Group:
+        if o.isDerivedFrom("PartDesign::Feature") or o.isDerivedFrom("PartDesign::Plane"):
+            o.Visibility = (o is tip)
+doc.recompute()
+
+
+def summary(b):
+    s = b.Shape
+    bb = s.BoundBox
+    return dict(bb=[round(v, 3) for v in (bb.XMin, bb.XMax, bb.YMin, bb.YMax, bb.ZMin, bb.ZMax)],
+                vol=round(s.Volume, 2), solids=len(s.Solids), valid=s.isValid())
+
+
+K2R16_RESULT = dict(switch=summary(sw), nut=summary(nut),
+                    invalid=[o.Name for o in doc.Objects if "Invalid" in o.State])
+App.Console.PrintMessage(f"K2R-16: {K2R16_RESULT} (not saved)\n")

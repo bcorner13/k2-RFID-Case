@@ -1,6 +1,19 @@
 # Plan — k2-RFID-Case
 
-**Status: DRAFT rev 2 (2026-10-30) — NOT APPROVED. Execution is forbidden until Bradley approves (PROJECT_BOOTSTRAP Step 3/5).**
+**Status: DRAFT rev 3 (2026-11-04) — NOT APPROVED. Execution is forbidden until Bradley approves (PROJECT_BOOTSTRAP Step 3/5).**
+
+## Rev 3 — case requirements (Bradley, 2026-11-04)
+
+**Layout goal:** the parts as hand-placed in `case_assembly` (measured below) are the target layout ("that's the goal I think"). `Case001` (the `RoughCase` envelope) was moved to (15.99, 26.27, 0) on 2026-11-04 and now wraps them: 154.7 × 83.3, screen 20.7 mm right of case centre viewed from the screen, battery + speaker in the left end. Margins at that position: left 10.0 mm past the battery end, right 4.2 mm past the board, top 7.4, bottom 7.9. **This supersedes the 2026-11-03 "grips left and right" decision: one grip, the left end.** The rebuild keeps this footprint; it is not precise, so Claude may adjust wall/top thickness and the screen cutout.
+
+Required features:
+1. **Countersunk screws:** the four case-back screws must not protrude from the bottom. Countersink them flush (today's socket heads reach Z −1.33, below the case bottom at Z 0). A true countersink needs flat-head screws, so the M2.5 × 8 ISO 14579 socket heads become **M2.5 × 8 countersunk (Bradley confirmed 2026-11-04)**. The K2R-14 screw links in `case_assembly` still show socket heads; swap them when the case is built.
+2. **Speaker slits:** the speaker is held by double-sided tape (no bosses). Slits over the cone let the sound out. The cone faces the screen side (+Z), so the slits go through the **front (bezel) face** above the speaker, not the back.
+3. **Battery tray:** a walled tray that contains the LiPo, with air holes so heat escapes (holes in the tray walls/floor plus matching vents through the case back). Loose fit with swell room, never press-fit.
+4. **PN532 posts:** internal posts hold the RFID board in place behind the thin antenna wall (`AntennaWallThick`). The PN532 moves down from Z 3.73 so its antenna face sits on the antenna wall.
+5. **Button holes:** **pin holes** (Bradley 2026-11-04) in the bottom wall for the Reset and Boot side buttons.
+6. **Power switch (Bradley, 2026-11-04): Gebildet 8 mm latching push button in the LEFT end face, bottom corner, beside the battery**, spliced into the battery lead (battery → switch → BAT socket). Filler `PowerSwitch.FCStd` (K2R-16). **Fit (checked in case_assembly, 2026-11-04):** Bradley moved the switch and battery ≈ 8 mm toward the middle, so the flange sits on the flat of the end face (clear of the R10 corner) and the nut spins freely (3.2 mm to the battery). **Recess + boss (Bradley, 2026-11-04, K2R-18):** the flange sits in a `PowerSwitchRecessDepth` (1.0) recess in the outer face (Ø FlangeDia + RecessClearance); `PowerSwitchPanelThick` (2.4) is now the CLAMP thickness, recess floor → inner boss face; an inner boss Ø `PowerSwitchBossDia` (= nut across corners + 2 × BossMargin = 18.0) is added wherever the wall is thinner than RecessDepth + PanelThick. Nut ↔ switch is a Revolute joint (Joint008) with zero offset: the nut filler already sits PanelThick behind the flange. Side effect: with the switch off, USB still powers the board but **can't charge the cell**.
+7. Wall/top thickness are Claude's to set. **The screen opening is tied to the LCD mask margins** (`ScreenMaskSide/Top/Bottom` = 5/5/9 mm; see TopBezel step 3), so it follows the measured mask, not the spec's active area.
 
 Rev 2: the hardware changed after the Feb 2026 CAD was made. The prototype (`~/Projects/k2-rfid-cyd`)
 runs on a **Makerfabs MaTouch ESP32-S3 4.3" V3.1**; the Waveshare board modelled in every legacy
@@ -42,6 +55,12 @@ slots over/near the rear speaker and battery area, with slot location and patter
 complete component stack is checked. Keep the PN532 antenna's outward-facing wall thin and avoid
 routing ventilation through the antenna region.
 
+**Landscape edge mapping (Bradley, 2026-11-03), viewed from the screen:** bottom = .brd +X long edge (USB-C ×2, Reset, Boot, battery and speaker sockets); left = +Y short edge (Mabee, PN532 cable); right = −Y short edge (microSD); top = −X long edge (no ports). Only one USB-C will be exposed; which one is undecided.
+
+**Decisions (Bradley, 2026-11-03):** the USB-C reaches the outside through a short extension to a panel socket in the lower section. Grips are on the left and right sides, superseding the older head/narrow-grip/foot silhouette as drawn in this plan. **(Grips superseded 2026-11-04 by Rev 3: left grip only, current layout.)** The spool tag is presented at the back.
+
+**Layout as hand-placed in `case_assembly` (measured 2026-11-03, world mm; screen faces +Z; landscape left = +Y, top = +X; not a final design):** board X −17.92…50.08, Y −37.43…67.58, Z 15.07…29.08. PN532 behind the display, X 0.56…43.26, Y 2.46…42.86, Z 3.73…7.73. Battery cell beside the board in the left end, X −2.79…41.51, Y 68.64…103.11, Z 4.55…14.86 (0.5° hand-placement tilt). Speaker above the battery, X −1.73…33.77, Y 71.69…96.69, Z 22.2…29, cone toward the screen side (+Z). Screws: head underside Z 1.17, head to Z −1.33, 2 mm gap to the standoff end at Z 3.17. No part-to-part overlaps. `Case001` currently sits at (0,0,0) and doesn't enclose them; at the deleted `Case` link's old placement (16.161, 25.505, 0.071) its pocket centres on the board within 0.6 mm (inference: that was the intended position).
+
 Strategy: **rebuild.** Every legacy model (A2plus assembly, `K2-RFID-Case-v0.0`, `ExternalCase`) is
 built around the wrong board, and ExternalCase also has 48 audit issues and face-attached sketches.
 Build a new `RFIDCase.FCStd` that follows the standards from the first feature. Legacy files are kept
@@ -60,6 +79,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | ScreenActiveW | Length | 95.04 mm | Screen | spec: active area W |
 | ScreenActiveH | Length | 53.86 mm | Screen | spec: active area H |
 | ScreenActiveOffsetShort | Length | 2.35 mm | Screen | spec drawing: AA centre is offset along the 67.20 axis, **away from the LCD FPC edge** (AA margins 4.32 / 9.02). Which PCB edge the FPC side is on: confirm on the real board |
+| ScreenMaskSide / ScreenMaskTop / ScreenMaskBottom | Length | 5.0 / 5.0 / 9.0 mm | Screen | **Bradley 2026-11-03**: black border mask on the glass, landscape view, outer edge → active area. Sides are the 105 axis ends; top/bottom are the 68 axis edges. Check: 105 − 2×5 = 95 and 68 − 5 − 9 = 54, matching the 95.04 × 53.86 active area. Spec margins are 5.23 (sides) and 4.32 / 9.02 (short axis), so the implied offset is 2.0 mm measured vs 2.35 spec. "Bottom" is the .brd +X (USB-C) long edge, confirmed by Bradley 2026-11-03. Not yet in Params |
 | PcbWidth | Length | 67.15 mm | Board | brd: outline X (short axis) |
 | PcbLength | Length | 105.50 mm | Board | brd: outline Y (long axis) |
 | ~~PcbStackHeight~~ | — | not needed | Board | superseded: the back plate covers the components; use `BoardEnvelopeT` (14 mm, glass → back plate) |
@@ -107,12 +127,23 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | WallThick | Length | 2.4 mm | Shell | side wall (CAD_STANDARDS 2–3 mm) |
 | FloorThick | Length | 2.4 mm | Shell | bottom tray floor |
 | TopThickness | Length | 11.0 mm | Shell | top shell pad (migrated from ExternalCase spreadsheet; re-derive) |
-| BezelLip | Length | 2.0 mm | Shell | bezel overlap past the active area |
+| ~~BezelLip~~ | — | superseded | Shell | 2026-11-04: the screen opening is driven by the `ScreenMask*` margins instead |
+| ScreenOpeningMaskReveal | Length | 0.5 mm | Screen | Rev 3 (Claude's default): how far the opening edge sits into the black mask past the active area. Absorbs print/placement error so no pixels are covered. Distinct from ScreenOpeningClearance (glass edge ↔ bezel recess) |
 | CornerRadius | Length | 6.0 mm | Shell | plan-view outer corner radius |
 | EdgeFillet | Length | 1.0 mm | Shell | outer edge fillet |
 | ShellLipHeight / ShellLipWidth | Length | 2.0 / 1.2 mm | Shell | top/bottom alignment lip |
-| GripWidth / GripLength | Length | TBD | Grip | after the antenna placement decision |
-| FootLength / FootWidth / FootHeight | Length | TBD | Foot | sized to the PN532 (and speaker?) |
+| ~~GripWidth / GripLength, FootLength / FootWidth / FootHeight~~ | — | superseded | — | Rev 3: no foot; footprint follows the layout below |
+| CaseMarginLeft / Right / Top / Bottom | Length | 10.0 / 4.2 / 7.4 / 7.9 mm | Shell | Rev 3: case outer edge beyond the parts (left: past the battery end; others: past the board), from `Case001` at (15.99, 26.27, 0). Right gives only ~1.8 mm after WallThick + BoardPocketClearance |
+| ScrewCsHeadDia / ScrewCsHeadH | Length | **TBD** | Mounting | Rev 3: countersunk M2.5 head, from the chosen screw's datasheet (not yet chosen) |
+| ScrewCsAngle | Angle | 90° | Mounting | ISO countersink angle (confirm with the chosen screw) |
+| Pn532HoleDia | Length | 2.93 mm | RFID | **calipers (Bradley, 2026-11-04: "3 mm … or 2.93")**: module mounting-hole Ø. Pin = 2.93 − 0.3 = 2.63 mm. The Elechouse manuals (both copies) give the outline only |
+| Pn532PostDia | Length | 5.0 mm | RFID | Rev 3: posts at the two diagonal holes (`Pn532HoleInset`), Claude's default |
+| Pn532PinClearance | Length | 0.3 mm | Clearance | locating pin ↔ PN532 hole, on diameter: pin Ø = Pn532HoleDia − this. Distinct from Pn532PocketClearance (board edge ↔ ribs) |
+| BatteryTrayWallThick | Length | 1.6 mm | Battery | Rev 3: tray wall (Claude's default) |
+| BatterySwellGap | Length | 1.0 mm | Battery | Rev 3: headroom over BatteryT (10% swell). Distinct from BatteryPocketClearance (plan-view fit) |
+| BatteryVentHoleDia / BatteryVentPitch | Length | 3.0 / 6.0 mm | Battery | Rev 3: air holes in tray and case back |
+| ButtonHoleDia | Length | 2.0 mm | Ports | Rev 3: **pin holes** for Reset/Boot (Bradley, 2026-11-04) |
+| PowerSwitch* (19 vars, group `Power`) | — | see K2R-15 | Power | **In Params (K2R-15, 2026-11-04).** Bradley chose the **Gebildet 8 mm latching push button** (2026-11-04; replaces the 12 mm DMWD). Listing: thread 8 mm × 0.75, panel hole 8 mm, body 17 mm below the flange, flange 11.8, cap 7.4, max panel 11, 15 cm 22 AWG leads, 3 A / 12 V. Nut: ISO 8675 M8 hex (s 13, m 4; Bradley: "looks comparable"; Claude's recall of the table, verify). **Estimates** (not in the listing): FlangeT 2.0, CapH 2.5, WireDia 2.0, WirePitch 3.5. `PowerSwitchThreadDepth` is derived = 0.6134 × pitch. `PowerSwitchPanelThick` 2.4 = clamp thickness, recess floor → boss face (K2R-18). `PowerSwitchRecessDepth` 1.0, `PowerSwitchRecessClearance` 0.3 on diameter, `PowerSwitchBossMargin` 1.5, derived `PowerSwitchBossDia` (K2R-18). `PowerSwitchCutoutClearance` 0.3 on diameter |
 | BoardPocketClearance | Length | 0.3 mm | Clearance | MaTouch PCB/LCD ↔ tray inner wall, per side |
 | ScreenOpeningClearance | Length | 0.2 mm | Clearance | LCD glass ↔ bezel opening, per side |
 | ShellLipClearance | Length | 0.25 mm | Clearance | bezel lip ↔ tray groove |
@@ -131,21 +162,23 @@ One clearance Param per mating interface. None is reused (global rule 4).
 
 **Body `BottomTray`**
 1. Datum `TrayFloorPlane` = XY (offset 0)
-2. Sketch `TrayOutline`: bezel section (PCB + 2×(BoardPocketClearance+WallThick)) → grip → foot, one closed profile
+2. Sketch `TrayOutline`: rounded rectangle = board envelope + battery/speaker end + `CaseMargin*` (Rev 3 layout, left grip only), CornerRadius arcs in the sketch (no Fillet)
 3. Pad `TrayShell` (derived height: FloorThick + StandoffHeight + BoardEnvelopeT − TopThickness; the rear-mounted PN532, speaker and battery live in the StandoffHeight bay)
 4. Datum `TrayFloorTopPlane` (offset FloorThick) → Sketch `Cavities` → Pocket (board cavity, grip channel for the Grove cable, foot cavity)
-5. Sketch `StandoffSeats` (4 points at ±PcbHoleSpanX/2, ±PcbHoleSpanY/2) → shallow locating seats for the standoff ends (StandoffHexAF) → M2.5 screw holes **through the case back** (M2.5 + BoltHoleClearance, counterbored for the screw head, CaseBackScrewSeat of plastic left under the head, local boss so the head is recessed). Stack: case back → M2.5 screw → standoff female end; standoff male stud → back-plate brass insert.
-6. Rear RFID seat: Sketch `Pn532Seat` → bosses/ribs holding the PN532 behind a thin antenna wall, facing outward toward spool tags
+5. Sketch `StandoffSeats` (4 points at ±PcbHoleSpanX/2, ±PcbHoleSpanY/2) → shallow locating seats for the standoff ends (StandoffHexAF) → M2.5 screw holes **through the case back** (M2.5 + BoltHoleClearance, **countersunk** for an M2.5 flat head (Rev 3: `ScrewCsHeadDia`/`ScrewCsHeadH`/`ScrewCsAngle`, head flush with or just below the case bottom), local boss so the countersink has material). Stack: case back → M2.5 screw → standoff female end; standoff male stud → back-plate brass insert.
+6. Rear RFID seat: thin `AntennaWallThick` floor region under the PN532 (no vents there) + Sketch `Pn532Posts` → 2 posts (`Pn532PostDia`) with locating pins (`Pn532PinDia`) through the module's diagonal holes, plus edge ribs at `Pn532PocketClearance`, holding the board's antenna face on the thin wall
 7. Rear speaker seat: Sketch `SpeakerSeat` (flange outline + SpeakerPocketClearance) + `Grille` (slots patterned with `linear_pattern`) through the case wall over the cone opening. **The speaker is held with double-sided adhesive tape (Bradley, 2026-10-31): no screw holes or bosses**, just a flat landing face and the sound slots. Amp is onboard, so no amp-board bosses. Leave routing room for the 160 mm lead + connector to the board's SPK socket.
-7b. Rear `BatteryBay` → Pocket sized BatteryL/W/T + BatteryPocketClearance, with a wire channel to the board connector. Add ventilation slots in available speaker/battery regions while preserving battery retention and shell strength.
-8. Side datum planes → `UsbUartCutout`, `UsbNativeCutout`, `SdCutout`, `ButtonAccess` → Pockets
+7b. `BatteryTray` (Rev 3): walls `BatteryTrayWallThick` around BatteryL/W + BatteryPocketClearance, height BatteryT + BatterySwellGap, with a wire exit toward the power switch. Air holes (`BatteryVentHoleDia` at `BatteryVentPitch`) through the tray walls and the case back under the cell.
+7c. (Rev 3) Speaker slits: the cone faces the screen side, so the `Grille` slits go in the **TopBezel** face over the cone (see TopBezel step 3b), not the back.
+8. Side datum planes → `UsbPanelSocket` (USB-C extension, lower section), `SdCutout`, `ButtonHoles` (Ø `ButtonHoleDia` at BtnResetPosY / BtnBootPosY in the bottom wall), `PowerSwitchCutout` (PowerSwitch* + PowerSwitchCutoutClearance) → Pockets, plus `PowerSwitchRecess` (Pocket RecessDepth) and an inner `PowerSwitchBoss` Pad (Ø BossDia, face at RecessDepth + PanelThick from the outer face)
 9. Datum `TrayLipPlane` → Sketch `LipGroove` → Pocket
 10. Fillets: EdgeFillet
 
 **Body `TopBezel`**
 1. Datum `BezelBasePlane` at tray top
 2. Sketch `BezelOutline` (same outline Params) → Pad TopThickness
-3. Datum `BezelFacePlane` → Sketch `ScreenOpening` (Active + 2×BezelLip + ScreenOpeningClearance, offset by ScreenActiveOffsetX/Y) → Pocket ThroughAll
+3. Datum `BezelFacePlane` → Sketch `ScreenOpening` **tied to the LCD mask margins (Bradley, 2026-11-04)**: each opening edge = the glass edge inset by its mask (`ScreenMaskSide` left/right, `ScreenMaskTop`, `ScreenMaskBottom`), then grown outward by `ScreenOpeningMaskReveal` so the bezel edge lands on the black mask, never on active pixels. Opening = 105 − 2×5 + 2×reveal by 68 − 5 − 9 + 2×reveal, offset toward the top by (Bottom − Top)/2 = 2 mm. → Pocket ThroughAll
+3b. (Rev 3) Sketch `SpeakerSlits` on `BezelFacePlane` over the speaker cone → Pocket through (`GrilleSlotW`/`Pitch`/`Count`, `linear_pattern`)
 4. Sketch `Lip` → Pad ShellLipHeight
 5. Screw bosses/holes aligned to the tray
 6. Fillets: EdgeFillet

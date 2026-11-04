@@ -1,0 +1,88 @@
+# K2R-15-power_switch_params.FCMacro
+#
+# Adds the power-switch filler Params (group "Power") to k2-RFID-Case/Params.FCStd.
+# Run K2R-00 first. Idempotent: existing properties are never overwritten.
+#
+# Part (Bradley, 2026-11-04): Gebildet 8 mm metal latching push button, silver, 2 pins with
+# 15 cm 22 AWG leads, spliced into the battery lead (battery -> switch -> BAT socket). Mounted in
+# the case's LEFT end face, bottom corner, beside the battery.
+# Sources: "listing" = the Amazon listing drawing/specs; "ISO 8675" = M8 thin hex nut, which
+# Bradley judged comparable to the supplied nut (hex sizes only; the switch thread is 0.75 pitch);
+# "ESTIMATE" = not given anywhere, Claude's guess, replace with calipers.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+A = "App::PropertyAngle"
+G = "Power"
+PARAMS = [
+    ("PowerSwitchThreadDia", L, 8.0, "Switch thread major diameter = panel hole size. Listing (8 mm)."),
+    ("PowerSwitchThreadPitch", L, 0.75, "Switch thread pitch. Listing (0.75 mm)."),
+    ("PowerSwitchThreadAngle", A, 60.0, "Thread flank included angle, ISO metric (60 deg)."),
+    ("PowerSwitchThreadOverrun", L, 0.1, "Geometric: how far the thread-cut profile overshoots the "
+                                         "surface for a clean cut. Not a fit clearance."),
+    ("PowerSwitchBodyL", L, 17.0, "Threaded body, flange underside to body bottom. Listing (17 mm)."),
+    ("PowerSwitchFlangeDia", L, 11.8, "Front flange/bezel ring diameter. Listing (11.8 mm)."),
+    ("PowerSwitchFlangeT", L, 2.0, "Front flange thickness. ESTIMATE (not in the listing)."),
+    ("PowerSwitchCapDia", L, 7.4, "Push-button cap (head) diameter. Listing (7.4 mm)."),
+    ("PowerSwitchCapH", L, 2.5, "Cap height above the flange. ESTIMATE (not in the listing)."),
+    ("PowerSwitchMaxPanel", L, 11.0, "Max panel thickness the switch accepts. Listing (11 mm)."),
+    ("PowerSwitchPanelThick", L, 2.4, "Case wall thickness at the switch (nut sits on its inner "
+                                      "face). Its own knob: may differ from the general wall."),
+    ("PowerSwitchNutAF", L, 13.0, "Nut across flats. ISO 8675 M8 (s = 13). Verify with calipers."),
+    ("PowerSwitchNutT", L, 4.0, "Nut thickness. ISO 8675 M8 (m = 4). Verify with calipers."),
+    ("PowerSwitchWireDia", L, 2.0, "Lead diameter incl. heat-shrink. ESTIMATE (22 AWG)."),
+    ("PowerSwitchWirePitch", L, 3.5, "Centre spacing of the two leads at the body. ESTIMATE."),
+    ("PowerSwitchWireStubL", L, 20.0, "Lead length MODELLED in the filler (visual stub only)."),
+    ("PowerSwitchWireLength", L, 150.0, "Real lead length. Listing (15 cm). Not modelled."),
+    ("PowerSwitchCutoutClearance", L, 0.3, "Clearance: switch thread <-> its panel hole, on diameter."),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    if not os.path.exists(PARAMS_PATH):
+        raise RuntimeError(f"{PARAMS_PATH} not found. Run K2R-00-bootstrap_params first.")
+    doc = App.openDocument(PARAMS_PATH)
+
+vs = doc.getObject("VarSet")
+if vs is None:
+    raise RuntimeError("Params.FCStd has no VarSet. Run K2R-00-bootstrap_params first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+
+# Thread depth is derived (ISO 68-1 external thread h3 = 0.6134 P), so it follows the pitch.
+if "PowerSwitchThreadDepth" not in vs.PropertiesList:
+    vs.addProperty(L, "PowerSwitchThreadDepth", G,
+                   "Derived: ISO 68-1 external thread depth h3 = 0.6134 x pitch.")
+    added.append("PowerSwitchThreadDepth")
+vs.setExpression("PowerSwitchThreadDepth", "PowerSwitchThreadPitch * 0.6134")
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-15: power switch Params in {PARAMS_PATH}\n"
+                         f"  added:   {added}\n  skipped: {skipped}\n")

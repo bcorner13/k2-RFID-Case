@@ -1,0 +1,108 @@
+# K2R-18-power_switch_recess_boss.FCMacro
+#
+# Power switch: a flange recess in the case's outer face plus an inner boss
+# (Bradley, 2026-11-04). Adds Params (group "Power") and rebinds case_assembly's
+# nut <-> switch Revolute joint (Joint008).
+#
+# Section through the left end wall at the switch (outside on the left):
+#
+#   case outer face
+#   |<-RecessDepth->|<------ PanelThick ------>|
+#   |  flange sits  | recess floor .. boss face | nut
+#   |  in here      |   (plastic the nut clamps)|
+#
+# PowerSwitchPanelThick now means the CLAMP thickness: recess floor -> inner boss face. The case
+# rebuild makes a boss wherever the general wall is thinner than RecessDepth + PanelThick.
+# The nut filler (K2R-16) already sits PanelThick behind the flange underside, so the
+# joint's offset is ZERO: K2R-18 removes the hand-entered offset expression instead of
+# rebinding it to another value. The thickness lives in one place (PanelThick), not two.
+#
+# Saves Params.FCStd (running the macro is the approval to save). Does NOT save case_assembly.
+
+import math
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+ASM_PATH = os.path.join(PROJECT_DIR, "case_assembly.FCStd")
+JOINT = "Joint008"
+
+L = "App::PropertyLength"
+G = "Power"
+PARAMS = [
+    ("PowerSwitchRecessDepth", L, 1.0,
+     "Depth of the flange recess in the case's outer face (switch inset)."),
+    ("PowerSwitchRecessClearance", L, 0.3,
+     "Clearance: switch flange <-> its recess wall, on diameter."),
+    ("PowerSwitchBossMargin", L, 1.5,
+     "Inner boss rim beyond the nut's corners (radial), so the nut seats fully on the boss."),
+]
+DERIVED = [
+    ("PowerSwitchBossDia", L,
+     "Derived: inner boss diameter = nut across corners + 2 x margin.",
+     "PowerSwitchNutAF / cos(30 deg) + 2 * PowerSwitchBossMargin"),
+]
+PANEL_DOC = ("CLAMP thickness at the switch: recess floor -> inner boss face (the nut seats on "
+             "the boss). The case adds a boss where its wall is thinner than RecessDepth + this.")
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+if vs is None or "PowerSwitchNutAF" not in vs.PropertiesList:
+    raise RuntimeError("Params has no PowerSwitch* variables. Run K2R-15 first.")
+
+added, skipped = [], []
+for name, ptype, default, doc in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, doc)
+    setattr(vs, name, default)
+    added.append(name)
+for name, ptype, doc, expr in DERIVED:
+    if name not in vs.PropertiesList:
+        vs.addProperty(ptype, name, G, doc)
+        added.append(name)
+    vs.setExpression(name, expr)
+vs.setDocumentationOfProperty("PowerSwitchPanelThick", PANEL_DOC)
+pdoc.recompute()
+pdoc.save()
+
+# --- joint: the nut model already carries PanelThick, so no offset -----------------------
+adoc = open_doc(ASM_PATH)
+j = adoc.getObject(JOINT)
+if j is None or getattr(j, "JointType", None) != "Revolute":
+    raise RuntimeError(f"case_assembly has no Revolute {JOINT} (nut <-> switch).")
+refs = {j.Reference1[0].Name, j.Reference2[0].Name}
+if refs != {"PowerSwitch", "PowerSwitchNut"}:
+    raise RuntimeError(f"{JOINT} joins {refs}, not the switch and nut.")
+for path in (".Offset1.Base.z", ".Offset2.Base.z"):
+    j.setExpression(path, None)
+j.Offset1 = App.Placement()
+j.Offset2 = App.Placement()
+adoc.recompute()
+asm = adoc.getObject("Assembly")
+if hasattr(asm, "solve"):
+    asm.solve()
+adoc.recompute()
+
+App.Console.PrintMessage(
+    f"K2R-18: added {added}, skipped {skipped}; BossDia = {vs.PowerSwitchBossDia}; "
+    f"{JOINT} offsets cleared. Params saved; case_assembly NOT saved.\n")

@@ -1,0 +1,72 @@
+# K2R-17-place_power_switch.FCMacro
+#
+# Links the PowerSwitch filler (both bodies: switch + nut) into case_assembly's Assembly and
+# places it in the case's LEFT end face, bottom corner (Bradley, 2026-11-04).
+# Run K2R-15 and K2R-16 first, and save PowerSwitch.FCStd. Idempotent: re-running reuses the
+# two links and recomputes their placement.
+#
+# Placement (hand-placed like Pn532/Battery/Speaker; no joints). It is computed at run time from
+# the live layout, so re-run it after moving Case001 or Battery001:
+#   - switch axis (local +Z, out through the flange) -> world +Y (the left end is world +Y)
+#   - local Z 0 (flange underside = outer face of the wall) on Case001's +Y face
+#   - nut flats face world +/-X (13 AF across the strip beside the battery; corners point +/-Z)
+#   - X = middle of the strip between the case wall's inner face (Case001 XMin +
+#     PowerSwitchPanelThick) and Battery001 XMin; world -X is the landscape BOTTOM edge
+#   - Z = Battery001's mid-height (provisional, until the real case floor exists)
+#
+# Does NOT save case_assembly.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+ASM_PATH = os.path.join(PROJECT_DIR, "case_assembly.FCStd")
+SW_PATH = os.path.join(PROJECT_DIR, "PowerSwitch.FCStd")
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+asm_doc = open_doc(ASM_PATH)
+sw_doc = open_doc(SW_PATH)
+params = App.getDocument("Params").getObject("VarSet")
+asm = asm_doc.getObject("Assembly")
+case = asm_doc.getObject("Case001")
+bat = asm_doc.getObject("Battery001")
+for name, o in (("Assembly", asm), ("Case001", case), ("Battery001", bat)):
+    if o is None:
+        raise RuntimeError(f"case_assembly has no {name}.")
+
+cb, bb = case.Shape.BoundBox, bat.Shape.BoundBox
+panel = params.PowerSwitchPanelThick.Value
+x = ((cb.XMin + panel) + bb.XMin) / 2.0
+y = cb.YMax
+z = (bb.ZMin + bb.ZMax) / 2.0
+rot = App.Rotation(App.Vector(1, 0, 0), -90).multiply(App.Rotation(App.Vector(0, 0, 1), 90))
+place = App.Placement(App.Vector(x, y, z), rot)
+
+made = []
+for link_name, body_name in (("PowerSwitch", "PowerSwitch"), ("PowerSwitchNut", "PowerSwitchNut")):
+    body = sw_doc.getObject(body_name)
+    if body is None:
+        raise RuntimeError(f"PowerSwitch.FCStd has no body {body_name}. Run K2R-16.")
+    link = asm_doc.getObject(link_name)
+    if link is None:
+        link = asm_doc.addObject("App::Link", link_name)
+        link.setLink(body)
+        link.Label = link_name
+        asm.addObject(link)
+        made.append(link_name)
+    link.Placement = place
+
+asm_doc.recompute()
+App.Console.PrintMessage(
+    f"K2R-17: power switch at ({x:.2f}, {y:.2f}, {z:.2f}); new links {made}. NOT saved.\n")
