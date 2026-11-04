@@ -12,7 +12,8 @@
 #   - mesh: solid (closed), no non-manifold edges, one component
 #   - overhang: facets facing down steeper than 45 deg (normal z < -cos 45) that are NOT on the bed,
 #     grouped into regions (bounding box + area) so they can be inspected
-# Writes stl/RFIDCase-BottomTray.stl and stl/RFIDCase-TopBezel.stl. Does NOT save any FCStd.
+# Writes stl/RFIDCase-BottomTray.stl, stl/RFIDCase-TopBezel.stl and 3mf/RFIDCase-export.3mf (both
+# parts side by side on one plate, separate objects; never the slicer projects in 3mf/). Does NOT save any FCStd.
 
 import os
 import math
@@ -27,6 +28,8 @@ except NameError:  # MCP run_macro execs the source without __file__
         "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
 TARGET = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
 OUT = os.path.join(PROJECT_DIR, "stl")
+OUT3MF = os.path.join(PROJECT_DIR, "3mf")
+PLATE_GAP = 10.0                     # mm between parts on the slicer plate
 BED = (350.0, 350.0, 350.0)          # Creality K2 Plus build volume
 LIN_DEFL, ANG_DEFL = 0.01, math.radians(5)
 # 45 deg exactly (the countersink cones) prints fine; the small margin keeps tessellation noise
@@ -68,6 +71,7 @@ def overhang_regions(mesh, bed_tol=0.05):
 
 
 result = {}
+meshes = []
 for name, rot in PARTS:
     body = doc.getObject(name)
     if body is None:
@@ -96,6 +100,39 @@ for name, rot in PARTS:
     if not res["closed"] or res["non_manifold"] or comps != 1:
         raise RuntimeError(f"{name}: mesh not watertight/manifold: {res}")
     result[name] = res
+    meshes.append((name, mesh, bb))
+
+# Slicer plate: both parts in print orientation, side by side along X with PLATE_GAP between them,
+# centred on the bed origin, as separate objects (each can still be moved/set in the slicer).
+total_w = sum(bb.XLength for _, _, bb in meshes) + PLATE_GAP * (len(meshes) - 1)
+x = -total_w / 2
+pdoc = App.newDocument("K2R29_Plate", hidden=True)
+objs = []
+for name, mesh, bb in meshes:
+    m = mesh.copy()
+    m.translate(x + bb.XLength / 2, 0, 0)
+    x += bb.XLength + PLATE_GAP
+    o = pdoc.addObject("Mesh::Feature", f"RFIDCase_{name}")
+    o.Mesh = m
+    objs.append(o)
+pdoc.recompute()
+os.makedirs(OUT3MF, exist_ok=True)
+# Not RFIDCase-plate.3mf: Bradley saved his Creality Print project (painted fuzzy skin, settings)
+# under that name on 2026-11-04, and a re-export must never overwrite a slicer project.
+plate = os.path.join(OUT3MF, "RFIDCase-export.3mf")
+for keep in ("RFIDCase-plate.3mf", "RFIDCase-SmoothPlate-PETG.3mf"):
+    if os.path.realpath(plate) == os.path.realpath(os.path.join(OUT3MF, keep)):
+        raise RuntimeError(f"refusing to overwrite the slicer project {keep}")
+Mesh.export(objs, plate)
+App.closeDocument(pdoc.Name)
+back = Mesh.Mesh(plate)        # read it back: one merged mesh of everything on the plate
+bbp = back.BoundBox
+result["plate"] = dict(file=os.path.relpath(plate, PROJECT_DIR), objects=[o for o, _, _ in meshes],
+                       facets=back.CountFacets, expected_facets=sum(m.CountFacets for _, m, _ in meshes),
+                       bb=[round(v, 2) for v in (bbp.XMin, bbp.XMax, bbp.YMin, bbp.YMax, bbp.ZMin, bbp.ZMax)],
+                       fits_bed=bbp.XLength <= BED[0] and bbp.YLength <= BED[1])
+if result["plate"]["facets"] != result["plate"]["expected_facets"] or not result["plate"]["fits_bed"]:
+    raise RuntimeError(f"3MF check failed: {result['plate']}")
 
 K2R29_RESULT = result
 App.Console.PrintMessage(f"K2R-29: {K2R29_RESULT}\n")
