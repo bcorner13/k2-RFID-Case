@@ -1,0 +1,65 @@
+# K2R-22-bezel_params.FCMacro
+#
+# TopBezel Params (Bradley, 2026-11-04: "full bezel with screws into heat-set inserts"; "the glass
+# face covers the full size of the PCB", so the screen opening = glass outline = BoardEnvelopeW x L
+# inset by the ScreenMask* margins).
+# Bezel screws: M2.5 countersunk from the FRONT through the bezel into heat-set inserts in four
+# corner posts of the BottomTray (same screw spec as the case back: ScrewDia / ScrewCsHead*).
+# Idempotent: existing properties are never overwritten, except BezelThick: K2R-19 created it at
+# 2.0 before the countersunk front screws were chosen; 2.0 is raised to 2.5 (so 1 mm sits under a
+# 1.5 mm head). Any other value is left alone.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+G = "Bezel"
+PARAMS = [
+    ("BezelPostDia", L, 6.0, "Corner post diameter (tray), carries a heat-set insert. Limited by the "
+                             "5 mm wall-to-board gap on the bottom (USB-C) side."),
+    ("BezelPostInset", L, 1.5, "Post centre from the cavity's inner wall, both directions (posts merge "
+                               "into the walls)."),
+    ("BezelInsertHoleDia", L, 3.6, "Heat-set insert hole diameter. PLACEHOLDER for an M2.5 insert: use "
+                                   "the insert maker's recommended hole."),
+    ("BezelInsertHoleDepth", L, 6.0, "Heat-set insert hole depth from the post top (insert length + room "
+                                     "for an M2.5 x 8 screw tip). PLACEHOLDER."),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    doc = App.openDocument(PARAMS_PATH)
+vs = doc.getObject("VarSet")
+if "BezelThick" not in vs.PropertiesList:
+    raise RuntimeError("Params has no BezelThick. Run K2R-19 first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+if abs(vs.BezelThick.Value - 2.0) < 1e-9:
+    vs.BezelThick = 2.5
+    added.append("BezelThick 2.0 -> 2.5")
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-22: {added}; skipped {skipped}\n")

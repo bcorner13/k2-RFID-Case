@@ -1,0 +1,98 @@
+# K2R-21-place_case_tray.FCMacro
+#
+# Fit check (plan VALIDATION 4): links RFIDCase#BottomTray into case_assembly's Assembly as
+# "CaseTray" and seats the hand-placed parts on the features K2R-20 made for them. All positions
+# are computed from the grounded board and Params, so re-run after changing either:
+#   - CaseTray + CaseBezel (TopBezel, once K2R-23 has built it): RFIDCase origin = board centre - (BoardPosX, BoardPosY); Z so that the case's
+#     BoardBackZ meets the board's back face. No rotation (same axes as the assembly).
+#   - Pn532: antenna face on the recess floor (Z = AntennaWallThick), XY from Pn532Offset*.
+#   - Battery001: cell bottom on the floor top (FloorThick), XY from BatteryOffset*, squared up to
+#     exactly 90 deg yaw (Bradley's hand placement had a 0.5 deg tilt; the tray is axis-aligned).
+#   - PowerSwitch: flange underside on the recess floor, axis at (PowerSwitchOffsetX, PosZ).
+#     The nut is set to the switch's placement (see the Joint008 note below).
+#   - Case001 (RoughCase reference envelope) is hidden, not deleted.
+# Does NOT save case_assembly.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+ASM_PATH = os.path.join(PROJECT_DIR, "case_assembly.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+adoc = open_doc(ASM_PATH)
+cdoc = open_doc(CASE_PATH)
+vs = App.getDocument("Params").getObject("VarSet")
+p = {n: getattr(vs, n).Value for n in (
+    "BoardPosX", "BoardPosY", "BoardBackZ", "AntennaWallThick", "FloorThick", "BatteryT",
+    "Pn532OffsetX", "Pn532OffsetY", "BatteryOffsetX", "BatteryOffsetY", "PowerSwitchOffsetX",
+    "PowerSwitchPosZ", "CaseOuterL", "PowerSwitchRecessDepth")}
+asm = adoc.getObject("Assembly")
+board = adoc.getObject("MaTouchBoard")
+tray_body = cdoc.getObject("BottomTray")
+if asm is None or board is None or tray_body is None:
+    raise RuntimeError("Need case_assembly Assembly + MaTouchBoard and RFIDCase BottomTray (run K2R-20).")
+
+bb = board.Shape.BoundBox
+bcx, bcy, bback = (bb.XMin + bb.XMax) / 2, (bb.YMin + bb.YMax) / 2, bb.ZMin
+ox, oy, oz = bcx - p["BoardPosX"], bcy - p["BoardPosY"], bback - p["BoardBackZ"]
+V, R = App.Vector, App.Rotation
+
+for link_name, case_body in (("CaseTray", tray_body), ("CaseBezel", cdoc.getObject("TopBezel"))):
+    if case_body is None:
+        continue   # TopBezel not built yet (K2R-23)
+    link = adoc.getObject(link_name)
+    if link is None:
+        link = adoc.addObject("App::Link", link_name)
+        link.setLink(case_body)
+        link.Label = link_name
+        asm.addObject(link)
+    link.Placement = App.Placement(V(ox, oy, oz), R())
+
+
+def board_rel(dx, dy):
+    return bcx + dx, bcy + dy
+
+
+pn = adoc.getObject("Pn532")
+x, y = board_rel(p["Pn532OffsetX"], p["Pn532OffsetY"])
+pn.Placement = App.Placement(V(x, y, oz + p["AntennaWallThick"]), R())
+
+bat = adoc.getObject("Battery001")
+x, y = board_rel(p["BatteryOffsetX"], p["BatteryOffsetY"])
+# local Y (cell length) -> world +X, local X -> world +Y, cell upside down (as Bradley placed it)
+bat.Placement = App.Placement(V(x, y, oz + p["FloorThick"] + p["BatteryT"]), R(90, 0, 180))
+
+sw = adoc.getObject("PowerSwitch")
+rot = R(V(1, 0, 0), -90).multiply(R(V(0, 0, 1), 90))
+sw.Placement = App.Placement(
+    V(bcx + p["PowerSwitchOffsetX"], oy + p["CaseOuterL"] / 2 - p["PowerSwitchRecessDepth"],
+      oz + p["PowerSwitchPosZ"]), rot)
+# Joint008 (nut <-> switch, zero offset) is NOT solved by the Assembly solver: neither part is
+# connected to the grounded board, and the solver only moves parts with a joint path to ground.
+# With a zero offset the nut's placement equals the switch's, so set it directly.
+nut = adoc.getObject("PowerSwitchNut")
+if nut is not None:
+    nut.Placement = sw.Placement
+
+case001 = adoc.getObject("Case001")
+if case001 is not None:
+    case001.Visibility = False
+
+adoc.recompute()
+if hasattr(asm, "solve"):
+    asm.solve()
+adoc.recompute()
+App.Console.PrintMessage(f"K2R-21: CaseTray at ({ox:.3f}, {oy:.3f}, {oz:.3f}). NOT saved.\n")

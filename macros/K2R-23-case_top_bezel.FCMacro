@@ -1,0 +1,280 @@
+# K2R-23-case_top_bezel.FCMacro
+#
+# RFIDCase.FCStd, Body "TopBezel" (plan.md rev 3 FEATURE TREE; Bradley 2026-11-04: full bezel,
+# front screws into heat-set inserts in the tray's corner posts).
+# Same frame as BottomTray (K2R-20): the bezel's underside sits on the tray top (Z = TrayHeight),
+# which is also the glass face, so the bezel rim rests on the glass's black mask.
+#
+#   BezelBasePlane (Z TrayHeight), BezelTopPlane (Z TrayHeight + BezelThick)
+#   BezelOutline (BezelBasePlane)  rounded rect CaseOuterW x CaseOuterL -> Pad BezelPlate
+#   ScreenOpeningSketch (BezelTopPlane) glass outline (BoardEnvelopeW x L at BoardPos) inset by
+#       ScreenMaskBottom (-X) / ScreenMaskTop (+X) / ScreenMaskSide (+/-Y), grown by
+#       ScreenOpeningMaskReveal -> Pocket ScreenOpening
+#   SpeakerSlitSketch (BezelTopPlane) seed slit over the cone -> Pocket SpeakerSlitSeed
+#       -> LinearPattern SpeakerSlits (GrilleSlotCount at GrilleSlotPitch along Y)
+#   BezelScrewSketch (BezelTopPlane) the 4 post centres -> Hole BezelScrewHoles, countersunk on top
+#
+# Not built: alignment lip (plan step 4). The four screws locate the bezel; a lip ring would have
+# to be cut round the posts. Add it if the test print shows the bezel shifting.
+# Run K2R-22 and K2R-20 first. Does NOT save.
+
+import os
+import re
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+if "BezelPostDia" not in pvs.PropertiesList:
+    raise RuntimeError("Params has no bezel variables. Run K2R-22 first.")
+params.recompute()
+NAMES = set(pvs.PropertiesList)
+VALS = {}
+for n in NAMES:
+    v = getattr(pvs, n)
+    if hasattr(v, "Value"):
+        VALS[n] = v.Value
+    elif isinstance(v, (int, float)) and not isinstance(v, bool):
+        VALS[n] = v
+
+
+def X(s):
+    """Param expression -> (current value, bound expression string)."""
+    expr = re.sub(r"\b([A-Z][A-Za-z0-9]*)\b",
+                  lambda m: P + m.group(1) if m.group(1) in NAMES else m.group(1), s)
+    return float(eval(s, {"__builtins__": {}}, dict(VALS))), expr
+
+
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    if not os.path.exists(TARGET):
+        raise RuntimeError("RFIDCase.FCStd not found. Run K2R-20 first.")
+    doc = App.openDocument(TARGET)
+if doc.Partial:
+    raise RuntimeError("RFIDCase is only partly loaded (via a link). Open it fully first.")
+
+V = App.Vector
+ZV = V(0, 0, 1)
+body = doc.getObject("TopBezel")
+if body is None:
+    body = doc.addObject("PartDesign::Body", "TopBezel")
+body.Label = "TopBezel"
+
+
+def origin(role):
+    return [o for o in body.Origin.OriginFeatures if o.Role == role][0]
+
+
+XY, YAX = origin("XY_Plane"), origin("Y_Axis")
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+def datum(name, support, offset):
+    dp = get_or_new("PartDesign::Plane", name)
+    dp.AttachmentSupport = [(support, "")]
+    dp.MapMode = "FlatFace"
+    dp.setExpression("AttachmentOffset.Base.z", X(offset)[1])
+    return dp
+
+
+def sketch(name, support):
+    sk = get_or_new("Sketcher::SketchObject", name)
+    sk.AttachmentSupport = [(support, "")]
+    sk.MapMode = "FlatFace"
+    for path, _ in list(sk.ExpressionEngine):
+        sk.setExpression(path, None)
+    sk.deleteAllGeometry()
+    return sk
+
+
+def con(sk, c, s):
+    i = sk.addConstraint(c)
+    sk.setExpression(f"Constraints[{i}]", X(s)[1])
+    return i
+
+
+def check(sk):
+    doc.recompute()
+    sk.solve()   # success code only; DoF is read explicitly
+    if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+            or sk.ConflictingConstraints or sk.MalformedConstraints):
+        raise RuntimeError(f"{sk.Name}: DoF={sk.DoF} redundant={sk.RedundantConstraints} "
+                           f"conflicting={sk.ConflictingConstraints} malformed={sk.MalformedConstraints}")
+
+
+def rrect(sk, w, l, r):
+    """Rounded rectangle centred on the origin, 4 lines + 4 arcs."""
+    W, L_, R = X(w)[0], X(l)[0], X(r)[0]
+    w2, l2 = W / 2, L_ / 2
+    g0 = sk.GeometryCount
+    sk.addGeometry(Part.LineSegment(V(-w2 + R, -l2, 0), V(w2 - R, -l2, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(w2, -l2 + R, 0), V(w2, l2 - R, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(w2 - R, l2, 0), V(-w2 + R, l2, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(-w2, l2 - R, 0), V(-w2, -l2 + R, 0)), False)
+    for (ax, ay, a0) in [(w2 - R, -l2 + R, -math.pi / 2), (w2 - R, l2 - R, 0.0),
+                         (-w2 + R, l2 - R, math.pi / 2), (-w2 + R, -l2 + R, math.pi)]:
+        sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(ax, ay, 0), ZV, R), a0, a0 + math.pi / 2), False)
+    g = [g0 + i for i in range(8)]
+    for a, pa, b, pb in [(0, 2, 4, 1), (4, 2, 1, 1), (1, 2, 5, 1), (5, 2, 2, 1),
+                         (2, 2, 6, 1), (6, 2, 3, 1), (3, 2, 7, 1), (7, 2, 0, 1)]:
+        sk.addConstraint(Sketcher.Constraint("Tangent", g[a], pa, g[b], pb))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g[0]))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g[2]))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g[1]))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g[3]))
+    for k in (5, 6, 7):
+        sk.addConstraint(Sketcher.Constraint("Equal", g[4], g[k]))
+    sk.addConstraint(Sketcher.Constraint("Symmetric", g[7], 3, g[5], 3, -1, 1))
+    con(sk, Sketcher.Constraint("DistanceX", g[3], 1, g[1], 1, W), w)
+    con(sk, Sketcher.Constraint("DistanceY", g[0], 1, g[2], 1, L_), l)
+    con(sk, Sketcher.Constraint("Radius", g[4], R), r)
+
+
+def rect(sk, x0, y0, x1, y1):
+    a, b, c, d = X(x0)[0], X(y0)[0], X(x1)[0], X(y1)[0]
+    g0 = sk.GeometryCount
+    pts = [V(a, b, 0), V(c, b, 0), V(c, d, 0), V(a, d, 0)]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]), False)
+    for i in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", g0 + i, 2, g0 + (i + 1) % 4, 1))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0 + 2))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 1))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 3))
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g0, 1, a), x0)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g0, 1, b), y0)
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g0 + 1, 2, c), x1)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g0 + 1, 2, d), y1)
+
+
+def circle(sk, cx, cy, dia, equal_to=None):
+    x, y, dd = X(cx)[0], X(cy)[0], X(dia)[0]
+    g = sk.addGeometry(Part.Circle(V(x, y, 0), ZV, dd / 2), False)
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g, 3, x), cx)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g, 3, y), cy)
+    if equal_to is None:
+        con(sk, Sketcher.Constraint("Diameter", g, dd), dia)
+    else:
+        sk.addConstraint(Sketcher.Constraint("Equal", equal_to, g))
+    return g
+
+
+def finish(feat):
+    body.Tip = feat
+    doc.recompute()
+    if "Invalid" in feat.State or not feat.Shape.isValid():
+        raise RuntimeError(f"{feat.Name} failed: {feat.State}")
+    return feat
+
+
+def extrude(type_id, name, profile, length, reversed_=False):
+    f = get_or_new(type_id, name)
+    f.Profile = profile
+    f.Type = "Length"
+    f.Reversed = reversed_
+    f.setExpression("Length", X(length)[1])
+    return finish(f)
+
+
+base_dp = datum("BezelBasePlane", XY, "TrayHeight")
+top_dp = datum("BezelTopPlane", XY, "TrayHeight + BezelThick")
+
+sk = sketch("BezelOutline", base_dp)
+rrect(sk, "CaseOuterW", "CaseOuterL", "CornerRadius")
+check(sk)
+extrude("PartDesign::Pad", "BezelPlate", sk, "BezelThick")
+
+# Screen opening: glass = BoardEnvelopeW (X) x BoardEnvelopeL (Y) at the board centre.
+REV = "ScreenOpeningMaskReveal"
+sk = sketch("ScreenOpeningSketch", top_dp)
+rect(sk, f"BoardPosX - BoardEnvelopeW / 2 + ScreenMaskBottom - {REV}",
+     f"BoardPosY - BoardEnvelopeL / 2 + ScreenMaskSide - {REV}",
+     f"BoardPosX + BoardEnvelopeW / 2 - ScreenMaskTop + {REV}",
+     f"BoardPosY + BoardEnvelopeL / 2 - ScreenMaskSide + {REV}")
+check(sk)
+extrude("PartDesign::Pocket", "ScreenOpening", sk, "BezelThick + CaseCutOverrun")
+
+# Speaker slits: length along X (the cone's 30 mm axis), stacked along Y over the cone centre.
+SX = "BoardPosX + SpeakerOffsetX"
+SY0 = "BoardPosY + SpeakerOffsetY - (GrilleSlotCount - 1) * GrilleSlotPitch / 2"
+sk = sketch("SpeakerSlitSketch", top_dp)
+rect(sk, f"{SX} - GrilleSlotL / 2", f"{SY0} - GrilleSlotW / 2",
+     f"{SX} + GrilleSlotL / 2", f"{SY0} + GrilleSlotW / 2")
+check(sk)
+seed = extrude("PartDesign::Pocket", "SpeakerSlitSeed", sk, "BezelThick + CaseCutOverrun")
+lp = get_or_new("PartDesign::LinearPattern", "SpeakerSlits")
+lp.Originals = [seed]
+lp.Direction = (YAX, [""])
+lp.Mode = "Spacing"
+lp.setExpression("Offset", X("GrilleSlotPitch")[1])
+lp.setExpression("Occurrences", X("GrilleSlotCount")[1])
+finish(lp)
+
+# Front screws: countersunk M2.5 at the tray's post centres (same expressions as K2R-20).
+PX = "CaseOuterW / 2 - WallThick - BezelPostInset"
+PY = "CaseOuterL / 2 - WallThick - BezelPostInset"
+sk = sketch("BezelScrewSketch", top_dp)
+g0 = None
+for sx, sy in (("", ""), ("-", ""), ("-", "-"), ("", "-")):
+    g = circle(sk, f"{sx}({PX})", f"{sy}({PY})", "ScrewDia + BoltHoleClearance", g0)
+    g0 = g if g0 is None else g0
+check(sk)
+h = get_or_new("PartDesign::Hole", "BezelScrewHoles")
+h.Profile = sk
+h.Threaded = False
+h.ThreadType = "None"
+h.HoleCutType = "Countersink"
+h.HoleCutCustomValues = True
+h.DepthType = "Dimension"
+h.DrillPoint = "Flat"
+h.Reversed = False
+h.setExpression("Diameter", X("ScrewDia + BoltHoleClearance")[1])
+h.setExpression("Depth", X("BezelThick + CaseCutOverrun")[1])
+h.setExpression("HoleCutDiameter", X("ScrewCsHeadDia + ScrewCsClearance")[1])
+h.setExpression("HoleCutCountersinkAngle", X("ScrewCsAngle")[1])
+last = finish(h)
+
+for o in body.Group:
+    if o.isDerivedFrom("PartDesign::Feature") or o.isDerivedFrom("PartDesign::Plane") \
+            or o.isDerivedFrom("Sketcher::SketchObject"):
+        o.Visibility = (o is last)
+doc.recompute()
+s = body.Shape
+bb = s.BoundBox
+K2R23_RESULT = dict(bb=[round(v, 3) for v in (bb.XMin, bb.XMax, bb.YMin, bb.YMax, bb.ZMin, bb.ZMax)],
+                    vol=round(s.Volume, 1), solids=len(s.Solids), valid=s.isValid(),
+                    invalid=[o.Name for o in doc.Objects if "Invalid" in o.State])
+App.Console.PrintMessage(f"K2R-23: {K2R23_RESULT} (not saved)\n")

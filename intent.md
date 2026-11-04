@@ -46,7 +46,7 @@ Layout direction:
 Edge features (from the `.brd`; landscape sides per Bradley 2026-11-03, viewed from the screen):
 2× USB-C, Reset and Boot buttons, plus the battery and speaker sockets, on the **bottom** long edge;
 Mabee connectors (PN532 cable) on the **left** short edge; microSD on the **right** short edge; no
-ports on the **top**. Only one USB-C gets exposed: whichever suits this use case best (undecided).
+ports on the **top**. Only one USB-C gets exposed: **the UART port** (Bradley, 2026-11-04): the firmware uploads and monitors over it (`ARDUINO_USB_CDC_ON_BOOT=0`), it auto-resets into download mode, and per the V3.1 schematic the charger is fed from it.
 
 Constraints:
 
@@ -57,7 +57,7 @@ Constraints:
 * (2026-11-04) Countersunk case-back screws, flush with the bottom; speaker slits (tape-mounted speaker);
   vented battery tray; internal posts holding the PN532; Reset/Boot holes; a power switch in the battery lead
 * USB-C reaches the outside through a short extension to a panel socket in the lower section
-  (Bradley, 2026-11-03); which board port it plugs into is undecided
+  (Bradley, 2026-11-03); it plugs into the **UART** port (Bradley, 2026-11-04)
 * Touchscreen fully exposed; the USB-C reachable with the case closed
 * Two-part shell (bottom tray + top bezel) joined by screws *(inferred from the 2 screw bosses in the renders)*
 * Pouch battery gets a loose bay: never press-fit, it swells

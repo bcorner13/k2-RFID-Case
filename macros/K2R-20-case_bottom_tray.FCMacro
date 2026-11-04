@@ -1,0 +1,401 @@
+# K2R-20-case_bottom_tray.FCMacro
+#
+# RFIDCase.FCStd, Body "BottomTray" (plan.md rev 3 FEATURE TREE, approved 2026-11-04).
+# Frame (K2R-19): origin = case outline centre, Z 0 = outer bottom; +X top, -X bottom (USB-C),
+# +Y left (grip end), -Y right. Every value binds to <<Params>>#VarSet; every sketch attaches
+# to an origin plane or a datum; every sketch is checked DoF 0.
+#
+#   TrayOutline   (XY)              rounded rect CaseOuterW x CaseOuterL, CornerRadius -> Pad TrayShell
+#   CavitySketch  (TrayTopPlane)    inner outline, WallThick in -> Pocket Cavity down to FloorThick
+#   ScrewBossSketch (FloorTopPlane) 4 circles at the board's M1-M4 pattern -> Pad ScrewBosses
+#   ScrewHoleSketch (XY)            same 4 centres -> Hole ScrewHoles, countersunk from the bottom
+#   Pn532RecessSketch (FloorTopPlane) PN532 outline + clearance -> Pocket down to AntennaWallThick
+#   Pn532PinSketch (Pn532FloorPlane) 2 diagonal pins -> Pad Pn532Pins
+#   BatteryTraySketch (FloorTopPlane) rectangular ring round cell + shelf -> Pad BatteryTray
+#   BatteryWireGapSketch (FloorTopPlane) -> Pocket BatteryWireGap (lead exit, -Y wall, shelf end)
+#   BatteryVentSketch (XY)          seed hole -> Pocket BatteryVentSeed -> LinearPattern BatteryVents (2-D)
+#   PowerSwitchBossSketch (SwitchBossPlane, XZ-parallel) -> Pad PowerSwitchBoss
+#   PowerSwitchRecessSketch (SwitchOuterPlane) -> Pocket PowerSwitchRecess
+#   PowerSwitchHoleSketch (SwitchOuterPlane)   -> Pocket PowerSwitchHole
+#   BezelPostSketch (FloorTopPlane) 4 corner posts -> Pad BezelPosts       (needs K2R-22)
+#   BezelInsertSketch (TrayTopPlane) -> Pocket BezelInsertHoles (heat-set inserts)
+#
+# Not yet: USB-C panel socket, microSD, Reset/Boot pin holes (their Z in the board stack is not
+# measured), lip groove, edge fillets, TopBezel.
+# Creates RFIDCase.FCStd on first run (cross-doc expressions need a saved owner); later runs
+# do NOT save.
+
+import os
+import re
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+TARGET = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def rp(p):
+    return os.path.realpath(p) if p else ""
+
+
+params = None
+for d in App.listDocuments().values():
+    if d.Name == "Params":
+        if rp(d.FileName) != rp(PARAMS_PATH):
+            raise RuntimeError(f"Foreign Params open ({d.FileName}). Close it first.")
+        params = d
+if params is None:
+    params = App.openDocument(PARAMS_PATH)
+pvs = params.getObject("VarSet")
+if "TrayHeight" not in pvs.PropertiesList:
+    raise RuntimeError("Params has no case variables. Run K2R-19 first.")
+params.recompute()
+NAMES = set(pvs.PropertiesList)
+VALS = {}
+for n in NAMES:
+    v = getattr(pvs, n)
+    if hasattr(v, "Value"):
+        VALS[n] = v.Value
+    elif isinstance(v, (int, float)) and not isinstance(v, bool):
+        VALS[n] = v
+
+
+def X(s):
+    """Param expression -> (current value, bound expression string)."""
+    expr = re.sub(r"\b([A-Z][A-Za-z0-9]*)\b",
+                  lambda m: P + m.group(1) if m.group(1) in NAMES else m.group(1), s)
+    val = eval(s, {"__builtins__": {}}, dict(VALS))
+    return float(val), expr
+
+
+doc = None
+for d in App.listDocuments().values():
+    if rp(d.FileName) == rp(TARGET):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET) if os.path.exists(TARGET) else App.newDocument("RFIDCase")
+if doc.Partial:
+    raise RuntimeError("RFIDCase is only partly loaded (via a link). Open it fully first.")
+if not doc.FileName:
+    doc.saveAs(TARGET)
+
+V = App.Vector
+ZV = V(0, 0, 1)
+
+body = doc.getObject("BottomTray")
+if body is None:
+    body = doc.addObject("PartDesign::Body", "BottomTray")
+body.Label = "BottomTray"
+
+
+def origin(role):
+    return [o for o in body.Origin.OriginFeatures if o.Role == role][0]
+
+
+XY, XZ = origin("XY_Plane"), origin("XZ_Plane")
+XAX, YAX = origin("X_Axis"), origin("Y_Axis")
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    if o is None:
+        o = body.newObject(type_id, name)
+    return o
+
+
+def datum(name, support, offset):
+    _, expr = X(offset)
+    dp = get_or_new("PartDesign::Plane", name)
+    dp.AttachmentSupport = [(support, "")]
+    dp.MapMode = "FlatFace"
+    dp.setExpression("AttachmentOffset.Base.z", expr)
+    return dp
+
+
+def sketch(name, support):
+    sk = get_or_new("Sketcher::SketchObject", name)
+    sk.AttachmentSupport = [(support, "")]
+    sk.MapMode = "FlatFace"
+    for path, _ in list(sk.ExpressionEngine):
+        sk.setExpression(path, None)
+    sk.deleteAllGeometry()
+    return sk
+
+
+def con(sk, c, s):
+    """Add constraint c and bind its value to the Params expression s."""
+    val, expr = X(s)
+    i = sk.addConstraint(c)
+    sk.setExpression(f"Constraints[{i}]", expr)
+    return i
+
+
+def check(sk):
+    doc.recompute()
+    sk.solve()   # success code only; DoF is read explicitly
+    if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+            or sk.ConflictingConstraints or sk.MalformedConstraints):
+        raise RuntimeError(f"{sk.Name}: DoF={sk.DoF} redundant={sk.RedundantConstraints} "
+                           f"conflicting={sk.ConflictingConstraints} malformed={sk.MalformedConstraints}")
+
+
+def rrect(sk, w, l, r, cx=None, cy=None):
+    """Rounded rectangle, 4 lines + 4 arcs. Centred on the origin, or on (cx, cy)."""
+    W, L_, R = X(w)[0], X(l)[0], X(r)[0]
+    ox = X(cx)[0] if cx else 0.0
+    oy = X(cy)[0] if cy else 0.0
+    w2, l2 = W / 2, L_ / 2
+    g0 = sk.GeometryCount
+    sk.addGeometry(Part.LineSegment(V(ox - w2 + R, oy - l2, 0), V(ox + w2 - R, oy - l2, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(ox + w2, oy - l2 + R, 0), V(ox + w2, oy + l2 - R, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(ox + w2 - R, oy + l2, 0), V(ox - w2 + R, oy + l2, 0)), False)
+    sk.addGeometry(Part.LineSegment(V(ox - w2, oy + l2 - R, 0), V(ox - w2, oy - l2 + R, 0)), False)
+    for (ax, ay, a0) in [(w2 - R, -l2 + R, -math.pi / 2), (w2 - R, l2 - R, 0.0),
+                         (-w2 + R, l2 - R, math.pi / 2), (-w2 + R, -l2 + R, math.pi)]:
+        sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(ox + ax, oy + ay, 0), ZV, R),
+                                        a0, a0 + math.pi / 2), False)
+    g = [g0 + i for i in range(8)]
+    for a, pa, b, pb in [(0, 2, 4, 1), (4, 2, 1, 1), (1, 2, 5, 1), (5, 2, 2, 1),
+                         (2, 2, 6, 1), (6, 2, 3, 1), (3, 2, 7, 1), (7, 2, 0, 1)]:
+        sk.addConstraint(Sketcher.Constraint("Tangent", g[a], pa, g[b], pb))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g[0]))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g[2]))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g[1]))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g[3]))
+    for k in (5, 6, 7):
+        sk.addConstraint(Sketcher.Constraint("Equal", g[4], g[k]))
+    if cx is None:
+        sk.addConstraint(Sketcher.Constraint("Symmetric", g[7], 3, g[5], 3, -1, 1))
+    else:
+        pt = sk.addGeometry(Part.Point(V(ox, oy, 0)), True)
+        sk.addConstraint(Sketcher.Constraint("Symmetric", g[7], 3, g[5], 3, pt, 1))
+        con(sk, Sketcher.Constraint("DistanceX", -1, 1, pt, 1, ox), cx)
+        con(sk, Sketcher.Constraint("DistanceY", -1, 1, pt, 1, oy), cy)
+    con(sk, Sketcher.Constraint("DistanceX", g[3], 1, g[1], 1, W), w)
+    con(sk, Sketcher.Constraint("DistanceY", g[0], 1, g[2], 1, L_), l)
+    con(sk, Sketcher.Constraint("Radius", g[4], R), r)
+
+
+def rect(sk, x0, y0, x1, y1):
+    """Axis-aligned rectangle from corner (x0, y0) to (x1, y1), corners bound to Params."""
+    a, b, c, d = X(x0)[0], X(y0)[0], X(x1)[0], X(y1)[0]
+    g0 = sk.GeometryCount
+    pts = [V(a, b, 0), V(c, b, 0), V(c, d, 0), V(a, d, 0)]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]), False)
+    for i in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", g0 + i, 2, g0 + (i + 1) % 4, 1))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0))
+    sk.addConstraint(Sketcher.Constraint("Horizontal", g0 + 2))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 1))
+    sk.addConstraint(Sketcher.Constraint("Vertical", g0 + 3))
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g0, 1, a), x0)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g0, 1, b), y0)
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g0 + 1, 2, c), x1)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g0 + 1, 2, d), y1)
+
+
+def circle(sk, cx, cy, dia, equal_to=None):
+    x, y, dd = X(cx)[0], X(cy)[0], X(dia)[0]
+    g = sk.addGeometry(Part.Circle(V(x, y, 0), ZV, dd / 2), False)
+    con(sk, Sketcher.Constraint("DistanceX", -1, 1, g, 3, x), cx)
+    con(sk, Sketcher.Constraint("DistanceY", -1, 1, g, 3, y), cy)
+    if equal_to is None:
+        con(sk, Sketcher.Constraint("Diameter", g, dd), dia)
+    else:
+        sk.addConstraint(Sketcher.Constraint("Equal", equal_to, g))
+    return g
+
+
+def finish(feat):
+    body.Tip = feat
+    doc.recompute()
+    if "Invalid" in feat.State or not feat.Shape.isValid():
+        raise RuntimeError(f"{feat.Name} failed: {feat.State}")
+    return feat
+
+
+def pad(name, profile, length, reversed_=False):
+    f = get_or_new("PartDesign::Pad", name)
+    f.Profile = profile
+    f.Type = "Length"
+    f.Reversed = reversed_
+    f.setExpression("Length", X(length)[1])
+    return finish(f)
+
+
+def pocket(name, profile, length, reversed_=False):
+    f = get_or_new("PartDesign::Pocket", name)
+    f.Profile = profile
+    f.Type = "Length"
+    f.Reversed = reversed_
+    f.setExpression("Length", X(length)[1])
+    return finish(f)
+
+
+# Board-centre-relative helpers (strings so they bind)
+BX, BY = "BoardPosX", "BoardPosY"
+PNX, PNY = f"{BX} + Pn532OffsetX", f"{BY} + Pn532OffsetY"
+CLX, CLY = f"{BX} + BatteryOffsetX", f"{BY} + BatteryOffsetY"
+SWX = f"{BX} + PowerSwitchOffsetX"
+
+# 1-3 outline + shell ------------------------------------------------------------------------
+sk = sketch("TrayOutline", XY)
+rrect(sk, "CaseOuterW", "CaseOuterL", "CornerRadius")
+check(sk)
+pad("TrayShell", sk, "TrayHeight")
+
+# 4 cavity -------------------------------------------------------------------------------------
+top_dp = datum("TrayTopPlane", XY, "TrayHeight")
+sk = sketch("CavitySketch", top_dp)
+rrect(sk, "CaseOuterW - 2 * WallThick", "CaseOuterL - 2 * WallThick", "CornerRadius - WallThick")
+check(sk)
+pocket("Cavity", sk, "TrayHeight - FloorThick")
+
+# 5 screw bosses + countersunk holes ------------------------------------------------------------
+floor_dp = datum("FloorTopPlane", XY, "FloorThick")
+HOLES = [(f"{BX} + {sx}PcbHoleSpanX / 2", f"{BY} + {sy}PcbHoleSpanY / 2")
+         for sx, sy in (("", ""), ("-", ""), ("-", "-"), ("", "-"))]
+HOLES = [(hx.replace("+ -", "- "), hy.replace("+ -", "- ")) for hx, hy in HOLES]
+sk = sketch("ScrewBossSketch", floor_dp)
+g0 = None
+for hx, hy in HOLES:
+    g = circle(sk, hx, hy, "ScrewBossDia", g0)
+    g0 = g if g0 is None else g0
+check(sk)
+pad("ScrewBosses", sk, "ScrewBossTopZ - FloorThick")
+
+sk = sketch("ScrewHoleSketch", XY)
+g0 = None
+for hx, hy in HOLES:
+    g = circle(sk, hx, hy, "ScrewDia + BoltHoleClearance", g0)
+    g0 = g if g0 is None else g0
+check(sk)
+h = get_or_new("PartDesign::Hole", "ScrewHoles")
+h.Profile = sk
+h.Threaded = False
+h.ThreadType = "None"
+h.HoleCutType = "Countersink"
+h.HoleCutCustomValues = True
+h.DepthType = "Dimension"
+h.DrillPoint = "Flat"
+h.Reversed = True
+h.setExpression("Diameter", X("ScrewDia + BoltHoleClearance")[1])
+h.setExpression("Depth", X("ScrewBossTopZ + CaseCutOverrun")[1])
+h.setExpression("HoleCutDiameter", X("ScrewCsHeadDia + ScrewCsClearance")[1])
+h.setExpression("HoleCutCountersinkAngle", X("ScrewCsAngle")[1])
+finish(h)
+
+# 6 PN532 recess (thin antenna wall) + locating pins ------------------------------------------
+sk = sketch("Pn532RecessSketch", floor_dp)
+rrect(sk, "Pn532BoardL + 2 * Pn532PocketClearance", "Pn532BoardW + 2 * Pn532PocketClearance",
+      "Pn532CornerRadius + Pn532PocketClearance", PNX, PNY)
+check(sk)
+pocket("Pn532Recess", sk, "FloorThick - AntennaWallThick")
+
+pn_dp = datum("Pn532FloorPlane", XY, "AntennaWallThick")
+sk = sketch("Pn532PinSketch", pn_dp)
+# Diagonal holes (+X,+Y) and (-X,-Y) of the module as placed; Pn532HoleInset from both edges.
+g = circle(sk, f"{PNX} + Pn532BoardL / 2 - Pn532HoleInset", f"{PNY} + Pn532BoardW / 2 - Pn532HoleInset",
+           "Pn532HoleDia - Pn532PinClearance")
+circle(sk, f"{PNX} - Pn532BoardL / 2 + Pn532HoleInset", f"{PNY} - Pn532BoardW / 2 + Pn532HoleInset",
+       "Pn532HoleDia - Pn532PinClearance", g)
+check(sk)
+pad("Pn532Pins", sk, "Pn532PinHeight")
+
+# 7b battery tray (cell length along X, shelf at -X), lead gap, vents ---------------------------
+IX0 = f"{CLX} - BatteryL / 2 - BatteryShelfLength - BatteryPocketClearance"
+IX1 = f"{CLX} + BatteryL / 2 + BatteryPocketClearance"
+IY0 = f"{CLY} - BatteryW / 2 - BatteryPocketClearance"
+IY1 = f"{CLY} + BatteryW / 2 + BatteryPocketClearance"
+T = "BatteryTrayWallThick"
+sk = sketch("BatteryTraySketch", floor_dp)
+rect(sk, f"{IX0} - {T}", f"{IY0} - {T}", f"{IX1} + {T}", f"{IY1} + {T}")
+rect(sk, IX0, IY0, IX1, IY1)
+check(sk)
+pad("BatteryTray", sk, "BatteryT + BatterySwellGap")
+
+sk = sketch("BatteryWireGapSketch", floor_dp)
+rect(sk, IX0, f"{IY0} - {T} - CaseCutOverrun", f"{IX0} + BatteryTrayWireGap", f"{IY0} + CaseCutOverrun")
+check(sk)
+pocket("BatteryWireGap", sk, "BatteryT + BatterySwellGap + CaseCutOverrun", reversed_=True)
+
+sk = sketch("BatteryVentSketch", XY)
+circle(sk, f"{CLX} - (BatteryVentCountX - 1) * BatteryVentPitch / 2",
+       f"{CLY} - (BatteryVentCountY - 1) * BatteryVentPitch / 2", "BatteryVentHoleDia")
+check(sk)
+seed = pocket("BatteryVentSeed", sk, "FloorThick + CaseCutOverrun", reversed_=True)
+lp = get_or_new("PartDesign::LinearPattern", "BatteryVents")
+lp.Originals = [seed]
+lp.Direction = (XAX, [""])
+lp.Direction2 = (YAX, [""])
+lp.Mode = "Spacing"
+lp.Mode2 = "Spacing"
+lp.setExpression("Offset", X("BatteryVentPitch")[1])
+lp.setExpression("Offset2", X("BatteryVentPitch")[1])
+lp.setExpression("Occurrences", X("BatteryVentCountX")[1])
+lp.setExpression("Occurrences2", X("BatteryVentCountY")[1])
+finish(lp)
+
+# 8 power switch: inner boss, flange recess, thread hole (left end wall, +Y) ---------------------
+# XZ_Plane: sketch x = world X, sketch y = world Z, normal = -Y, so a plane at world Y = y
+# has AttachmentOffset z = -y. Pads go along -Y unless Reversed; Pockets cut along +Y unless Reversed.
+outer_dp = datum("SwitchOuterPlane", XZ, "-CaseOuterL / 2")
+boss_dp = datum("SwitchBossPlane", XZ, "-(CaseOuterL / 2 - PowerSwitchRecessDepth - PowerSwitchPanelThick)")
+sk = sketch("PowerSwitchBossSketch", boss_dp)
+circle(sk, SWX, "PowerSwitchPosZ", "PowerSwitchBossDia")
+check(sk)
+pad("PowerSwitchBoss", sk, "PowerSwitchRecessDepth + PowerSwitchPanelThick", reversed_=True)
+
+sk = sketch("PowerSwitchRecessSketch", outer_dp)
+circle(sk, SWX, "PowerSwitchPosZ", "PowerSwitchFlangeDia + PowerSwitchRecessClearance")
+check(sk)
+pocket("PowerSwitchRecess", sk, "PowerSwitchRecessDepth", reversed_=True)
+
+sk = sketch("PowerSwitchHoleSketch", outer_dp)
+circle(sk, SWX, "PowerSwitchPosZ", "PowerSwitchThreadDia + PowerSwitchCutoutClearance")
+check(sk)
+pocket("PowerSwitchHole", sk,
+       "PowerSwitchRecessDepth + PowerSwitchPanelThick + CaseCutOverrun", reversed_=True)
+
+# 9 bezel posts + heat-set insert holes (K2R-22; front M2.5 screws through the TopBezel) ---------
+if "BezelPostDia" in NAMES:
+    PX = "CaseOuterW / 2 - WallThick - BezelPostInset"
+    PY = "CaseOuterL / 2 - WallThick - BezelPostInset"
+    POSTS = [(f"{sx}({PX})", f"{sy}({PY})") for sx, sy in (("", ""), ("-", ""), ("-", "-"), ("", "-"))]
+    sk = sketch("BezelPostSketch", floor_dp)
+    g0 = None
+    for px, py in POSTS:
+        g = circle(sk, px, py, "BezelPostDia", g0)
+        g0 = g if g0 is None else g0
+    check(sk)
+    pad("BezelPosts", sk, "TrayHeight - FloorThick")
+    sk = sketch("BezelInsertSketch", top_dp)
+    g0 = None
+    for px, py in POSTS:
+        g = circle(sk, px, py, "BezelInsertHoleDia", g0)
+        g0 = g if g0 is None else g0
+    check(sk)
+    pocket("BezelInsertHoles", sk, "BezelInsertHoleDepth")
+last = body.Tip
+
+for o in body.Group:
+    if o.isDerivedFrom("PartDesign::Feature") or o.isDerivedFrom("PartDesign::Plane") \
+            or o.isDerivedFrom("Sketcher::SketchObject"):
+        o.Visibility = (o is last)
+doc.recompute()
+
+s = body.Shape
+bb = s.BoundBox
+K2R20_RESULT = dict(bb=[round(v, 3) for v in (bb.XMin, bb.XMax, bb.YMin, bb.YMax, bb.ZMin, bb.ZMax)],
+                    vol=round(s.Volume, 1), solids=len(s.Solids), valid=s.isValid(),
+                    invalid=[o.Name for o in doc.Objects if "Invalid" in o.State])
+App.Console.PrintMessage(f"K2R-20: {K2R20_RESULT} (not saved)\n")

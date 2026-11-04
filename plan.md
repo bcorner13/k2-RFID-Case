@@ -1,6 +1,6 @@
 # Plan — k2-RFID-Case
 
-**Status: DRAFT rev 3 (2026-11-04) — NOT APPROVED. Execution is forbidden until Bradley approves (PROJECT_BOOTSTRAP Step 3/5).**
+**Status: rev 3 APPROVED by Bradley 2026-11-04 ("plan approved, start the case rebuild").** Build log: K2R-19 case Params, K2R-20 BottomTray (shell, cavity, countersunk screw bosses, PN532 recess + pins, vented battery tray, switch boss/recess/hole), K2R-21 fit check in case_assembly, K2R-22 bezel Params, K2R-23 TopBezel (Bradley 2026-11-04: full bezel, M2.5 countersunk front screws into heat-set inserts in 4 tray corner posts; screen opening = glass outline = BoardEnvelopeW × L inset by the masks + reveal; speaker slits; BezelThick 2.5). Not built yet: alignment lip (deferred: the screws locate the bezel), USB-C / microSD / Reset-Boot holes (their Z in the board stack is unmeasured), edge fillets.
 
 ## Rev 3 — case requirements (Bradley, 2026-11-04)
 
@@ -55,7 +55,7 @@ slots over/near the rear speaker and battery area, with slot location and patter
 complete component stack is checked. Keep the PN532 antenna's outward-facing wall thin and avoid
 routing ventilation through the antenna region.
 
-**Landscape edge mapping (Bradley, 2026-11-03), viewed from the screen:** bottom = .brd +X long edge (USB-C ×2, Reset, Boot, battery and speaker sockets); left = +Y short edge (Mabee, PN532 cable); right = −Y short edge (microSD); top = −X long edge (no ports). Only one USB-C will be exposed; which one is undecided.
+**Landscape edge mapping (Bradley, 2026-11-03), viewed from the screen:** bottom = .brd +X long edge (USB-C ×2, Reset, Boot, battery and speaker sockets); left = +Y short edge (Mabee, PN532 cable); right = −Y short edge (microSD); top = −X long edge (no ports). Only one USB-C will be exposed: **the UART port** (`UsbUartPosY` +4.62), Bradley 2026-11-04.
 
 **Decisions (Bradley, 2026-11-03):** the USB-C reaches the outside through a short extension to a panel socket in the lower section. Grips are on the left and right sides, superseding the older head/narrow-grip/foot silhouette as drawn in this plan. **(Grips superseded 2026-11-04 by Rev 3: left grip only, current layout.)** The spool tag is presented at the back.
 
@@ -133,7 +133,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | EdgeFillet | Length | 1.0 mm | Shell | outer edge fillet |
 | ShellLipHeight / ShellLipWidth | Length | 2.0 / 1.2 mm | Shell | top/bottom alignment lip |
 | ~~GripWidth / GripLength, FootLength / FootWidth / FootHeight~~ | — | superseded | — | Rev 3: no foot; footprint follows the layout below |
-| CaseMarginLeft / Right / Top / Bottom | Length | 10.0 / 4.2 / 7.4 / 7.9 mm | Shell | Rev 3: case outer edge beyond the parts (left: past the battery end; others: past the board), from `Case001` at (15.99, 26.27, 0). Right gives only ~1.8 mm after WallThick + BoardPocketClearance |
+| CaseMarginTop / Bottom / Right + CaseLeftEndL | Length | 7.9 / 7.4 / 4.2 + 45.5 mm | Shell | **As built (K2R-19):** Top (+X) 7.9 and Bottom (−X, USB-C) 7.4 were swapped in the draft. The left end is `CaseLeftEndL` (board left edge → outer face) instead of a margin past the battery (≈10 mm at today's layout). Component positions are `*Offset*` from the board centre (Layout group). Draft row: | Rev 3: case outer edge beyond the parts (left: past the battery end; others: past the board), from `Case001` at (15.99, 26.27, 0). Right gives only ~1.8 mm after WallThick + BoardPocketClearance |
 | ScrewCsHeadDia / ScrewCsHeadH | Length | **TBD** | Mounting | Rev 3: countersunk M2.5 head, from the chosen screw's datasheet (not yet chosen) |
 | ScrewCsAngle | Angle | 90° | Mounting | ISO countersink angle (confirm with the chosen screw) |
 | Pn532HoleDia | Length | 2.93 mm | RFID | **calipers (Bradley, 2026-11-04: "3 mm … or 2.93")**: module mounting-hole Ø. Pin = 2.93 − 0.3 = 2.63 mm. The Elechouse manuals (both copies) give the outline only |

@@ -1,0 +1,136 @@
+# K2R-19-case_params.FCMacro
+#
+# Params for the RFIDCase rebuild (plan.md rev 3, approved by Bradley 2026-11-04).
+# Run K2R-00 ... K2R-18 first. Idempotent: existing properties are never overwritten; derived
+# expressions are (re)set every run.
+#
+# RFIDCase frame: origin = centre of the case outline, Z 0 = outer bottom (case back), +Z = screen.
+# Same axes as case_assembly: +X = landscape TOP, -X = BOTTOM (USB-C edge), +Y = LEFT (grip end,
+# battery + speaker + switch), -Y = RIGHT (microSD).
+# Layout offsets (Layout group) are measured from the BOARD centre in case_assembly on 2026-11-04,
+# after Bradley's rearrangement, so moving the case margins moves the case, not the parts.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L, A, I = "App::PropertyLength", "App::PropertyAngle", "App::PropertyInteger"
+D = "App::PropertyDistance"   # signed lengths (offsets that may be negative)
+PARAMS = [
+    # --- Shell ---
+    ("WallThick", L, 2.4, "Shell", "Side wall thickness (CAD_STANDARDS 2-3 mm)."),
+    ("FloorThick", L, 2.4, "Shell", "Case back (floor) thickness."),
+    ("CornerRadius", L, 6.0, "Shell", "Plan-view outer corner radius (sketch arcs)."),
+    ("BezelThick", L, 2.5, "Shell", "Top bezel plate thickness over the glass (2.5: room under the "
+                                    "countersunk front screws, K2R-22)."),
+    ("CaseMarginTop", L, 7.9, "Shell", "Case outer edge past the board, landscape TOP (+X)."),
+    ("CaseMarginBottom", L, 7.4, "Shell", "Case outer edge past the board, landscape BOTTOM (-X, USB-C edge)."),
+    ("CaseMarginRight", L, 4.2, "Shell", "Case outer edge past the board, landscape RIGHT (-Y, microSD)."),
+    ("CaseLeftEndL", L, 45.5, "Shell", "Board LEFT edge (+Y) -> case outer left face: the grip end "
+                                       "holding battery, speaker, switch."),
+    ("CaseCutOverrun", L, 0.5, "Shell", "Geometric: how far a cut overshoots its target face for a clean "
+                                        "cut. Not a fit clearance."),
+    # --- Mounting ---
+    ("ScrewDia", L, 2.5, "Mounting", "Case-back screw nominal diameter (M2.5)."),
+    ("ScrewCsHeadDia", L, 4.7, "Mounting", "Countersunk head diameter. ISO 14581 M2.5 table value (Claude's "
+                                           "recall); replace with the bought screw's datasheet."),
+    ("ScrewCsHeadH", L, 1.5, "Mounting", "Countersunk head height. ISO 14581 M2.5 (recall); verify."),
+    ("ScrewCsAngle", A, 90.0, "Mounting", "Countersink included angle (ISO 90 deg)."),
+    ("ScrewCsClearance", L, 0.2, "Mounting", "Clearance: screw head <-> countersink, on diameter."),
+    ("BoltHoleClearance", L, 0.3, "Mounting", "Clearance: screw shank <-> case-back hole, on diameter."),
+    ("ScrewBossDia", L, 7.0, "Mounting", "Inner boss around each case-back screw (standoff landing)."),
+    # --- RFID ---
+    ("AntennaWallThick", L, 1.2, "RFID", "Case back under the PN532 antenna (thin for read range)."),
+    ("Pn532HoleDia", L, 2.93, "RFID", "PN532 mounting-hole diameter. Calipers (Bradley, 2026-11-04)."),
+    ("Pn532PinClearance", L, 0.3, "RFID", "Clearance: locating pin <-> PN532 hole, on diameter."),
+    ("Pn532PinHeight", L, 3.0, "RFID", "Locating pin height above the recess floor (PCB ~1.6 + heat-stake tip)."),
+    ("Pn532PocketClearance", L, 0.3, "RFID", "Clearance: PN532 board edge <-> its recess wall, per side."),
+    ("Pn532OffsetX", D, 5.83, "Layout", "PN532 centre from the board centre, X. Measured in case_assembly."),
+    ("Pn532OffsetY", D, 7.58, "Layout", "PN532 centre from the board centre, Y. Measured in case_assembly."),
+    # --- Battery ---
+    ("BatteryPocketClearance", L, 0.5, "Battery", "Clearance: LiPo cell <-> tray wall, per side (loose)."),
+    ("BatteryTrayWallThick", L, 1.6, "Battery", "Battery tray wall thickness."),
+    ("BatterySwellGap", L, 1.0, "Battery", "Tray wall height above BatteryT (swell headroom)."),
+    ("BatteryVentHoleDia", L, 3.0, "Battery", "Air hole diameter, case back under the cell."),
+    ("BatteryVentPitch", L, 6.0, "Battery", "Air hole centre spacing (both directions)."),
+    ("BatteryVentCountX", I, 6, "Battery", "Air holes along X (the cell's 44 mm length)."),
+    ("BatteryVentCountY", I, 4, "Battery", "Air holes along Y (the cell's 34 mm width)."),
+    ("BatteryTrayWireGap", L, 8.0, "Battery", "Gap in the tray's -Y wall at the shelf end for the lead."),
+    ("BatteryOffsetX", D, 11.28, "Layout", "Battery CELL centre from the board centre, X (cell length runs "
+                                           "along X, shelf at -X). Measured in case_assembly."),
+    ("BatteryOffsetY", D, 70.83, "Layout", "Battery cell centre from the board centre, Y. Measured."),
+    # --- Sound / screen (TopBezel) ---
+    ("SpeakerOffsetX", D, 0.20, "Layout", "Speaker centre from the board centre, X. Measured."),
+    ("SpeakerOffsetY", D, 69.11, "Layout", "Speaker centre from the board centre, Y. Measured."),
+    ("GrilleSlotW", L, 1.5, "Sound", "Speaker slit width."),
+    ("GrilleSlotL", L, 20.0, "Sound", "Speaker slit length (along the cone's 30 mm axis)."),
+    ("GrilleSlotPitch", L, 3.0, "Sound", "Speaker slit centre spacing."),
+    ("GrilleSlotCount", I, 6, "Sound", "Number of speaker slits."),
+    ("ScreenMaskSide", L, 5.0, "Screen", "Glass black mask, left/right (105 axis ends). Bradley 2026-11-03."),
+    ("ScreenMaskTop", L, 5.0, "Screen", "Glass black mask, landscape top edge. Bradley 2026-11-03."),
+    ("ScreenMaskBottom", L, 9.0, "Screen", "Glass black mask, landscape bottom (USB-C) edge. Bradley 2026-11-03."),
+    ("ScreenOpeningMaskReveal", L, 0.5, "Screen", "Opening edge sits this far into the mask past the "
+                                                  "active area, so no pixels are covered."),
+    # --- Power ---
+    ("PowerSwitchOffsetX", D, -23.95, "Layout", "Switch axis from the board centre, X. Measured."),
+]
+DERIVED = [
+    ("CaseOuterW", L, "Shell", "Derived: case outer width along X.",
+     "BoardEnvelopeW + CaseMarginTop + CaseMarginBottom"),
+    ("CaseOuterL", L, "Shell", "Derived: case outer length along Y.",
+     "BoardEnvelopeL + CaseMarginRight + CaseLeftEndL"),
+    ("BoardPosX", D, "Layout", "Derived: board centre X in the RFIDCase frame.",
+     "(CaseMarginBottom - CaseMarginTop) / 2"),
+    ("BoardPosY", D, "Layout", "Derived: board centre Y in the RFIDCase frame.",
+     "(CaseMarginRight - CaseLeftEndL) / 2"),
+    ("ScrewBossTopZ", L, "Mounting", "Derived: boss top (standoff landing) above the case bottom = "
+                                     "countersunk head + plastic under it.",
+     "ScrewCsHeadH + CaseBackScrewSeat"),
+    ("BoardBackZ", L, "Shell", "Derived: board back plate above the case bottom.",
+     "ScrewBossTopZ + StandoffHeight"),
+    ("TrayHeight", L, "Shell", "Derived: tray wall top = glass face (the bezel sits on it).",
+     "BoardBackZ + BoardEnvelopeT"),
+    ("PowerSwitchPosZ", L, "Power", "Derived: switch axis height, boss bottom on the floor top.",
+     "FloorThick + PowerSwitchBossDia / 2"),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    doc = App.openDocument(PARAMS_PATH)
+vs = doc.getObject("VarSet")
+for need in ("BoardEnvelopeW", "StandoffHeight", "CaseBackScrewSeat", "PowerSwitchBossDia"):
+    if need not in vs.PropertiesList:
+        raise RuntimeError(f"Params has no {need}. Run K2R-05/13/18 first.")
+
+added, skipped = [], []
+for name, ptype, default, group, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, group, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+for name, ptype, group, docstr, expr in DERIVED:
+    if name not in vs.PropertiesList:
+        vs.addProperty(ptype, name, group, docstr)
+        added.append(name)
+    vs.setExpression(name, expr)
+
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-19: added {len(added)} {added}\n  skipped {skipped}\n")
