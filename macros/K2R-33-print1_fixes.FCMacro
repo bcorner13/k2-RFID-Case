@@ -1,0 +1,107 @@
+# K2R-33-print1_fixes.FCMacro
+#
+# Fixes from the first test print (Bradley, 2026-11-04):
+#   1. PN532 heat-stake pegs on the wrong diagonal: they were (+X,+Y) / (-X,-Y) of the module as
+#      placed; the module's holes are on (+X,-Y) / (-X,+Y) (the PCB is asymmetric).
+#   2. Pegs further in: Bradley remeasured, hole centres 7.3 mm from each corner, i.e. from both
+#      adjacent edges (Pn532HoleInset 5 -> 7.3; 5 was a presumption).
+#   3. Battery bay 0.5 mm longer, width unchanged: new BatteryBayExtraLength, added at the bay's +X
+#      end (away from the shelf / lead gap, so the gap stays where it is).
+#   4. Outside chamfer round the microSD slot ("1-2 mm"): SdSlotChamfer 1.5 at SdSlotChamferAngle
+#      45, built by K2R-26 (tapered pocket from the outer wall face). Run K2R-26 after this.
+# Battery MOVE: on hold (Bradley, 2026-11-04). Not done here.
+#
+# Params changes go through the VarSet; 1 and 3 are applied to the existing BottomTray sketches
+# in place (K2R-20 builds them the same way now, so a K2R-20 re-run gives the same result; a full
+# K2R-20 re-run is near the bridge's 30 s cap). Idempotent.
+# Saves Params.FCStd (running the macro is the approval to save). Does NOT save RFIDCase.
+# Rebuild order: this macro before K2R-20 (K2R-20 and K2R-26 reference its variables).
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+log = []
+
+# 2) PN532 hole inset: only the old presumed 5.0 is replaced (a later hand edit is kept).
+if abs(vs.Pn532HoleInset.Value - 5.0) < 1e-9:
+    vs.Pn532HoleInset = 7.3
+    log.append("Pn532HoleInset 5 -> 7.3")
+vs.setDocumentationOfProperty("Pn532HoleInset", "Mounting-hole centre to both adjacent edges, 2 holes on the "
+                              "(+X,-Y)/(-X,+Y) diagonal as placed. Measured 7.3 (Bradley, 2026-11-04, after print 1).")
+
+NEW = [
+    ("App::PropertyLength", "BatteryBayExtraLength", "Battery", 0.5,
+     "Extra bay length (+X end) on top of BatteryPocketClearance. Print 1 (2026-11-04): the bay was 0.5 short."),
+    ("App::PropertyLength", "SdSlotChamfer", "Ports", 1.5,
+     "Outside chamfer round the microSD slot, measured on the wall face (Bradley: 1-2 mm)."),
+    ("App::PropertyAngle", "SdSlotChamferAngle", "Ports", 45.0,
+     "MicroSD slot chamfer angle from the slot axis."),
+]
+for ptype, name, group, default, doc in NEW:
+    if name not in vs.PropertiesList:
+        vs.addProperty(ptype, name, group, doc)
+        setattr(vs, name, default)
+        log.append(f"added {name}")
+pdoc.recompute()
+pdoc.save()
+
+cdoc = open_doc(CASE_PATH)
+
+
+def rebind(sk_name, idx, expr):
+    sk = cdoc.getObject(sk_name)
+    if sk is None:
+        raise RuntimeError(f"RFIDCase has no {sk_name}. Run K2R-20 first.")
+    full = expr
+    for n in sorted(set(__import__("re").findall(r"[A-Za-z_]\w*", expr)), key=len, reverse=True):
+        if n in vs.PropertiesList:
+            full = __import__("re").sub(rf"(?<![\w.#]){n}\b", P + n, full)
+    old = dict(sk.ExpressionEngine).get(f"Constraints[{idx}]")
+    if old != full:
+        sk.setExpression(f"Constraints[{idx}]", full)
+        log.append(f"{sk_name}[{idx}]")
+
+
+# 1) Pegs on the other diagonal: swap the two circles' Y (constraints 1 and 4; X stays).
+rebind("Pn532PinSketch", 1, "BoardPosY + Pn532OffsetY - Pn532BoardW / 2 + Pn532HoleInset")
+rebind("Pn532PinSketch", 4, "BoardPosY + Pn532OffsetY + Pn532BoardW / 2 - Pn532HoleInset")
+# 3) Bay +X end (outer + inner rectangle).
+rebind("BatteryTraySketch", 10, "BoardPosX + BatteryOffsetX + BatteryL / 2 + BatteryPocketClearance"
+                                " + BatteryBayExtraLength + BatteryTrayWallThick")
+rebind("BatteryTraySketch", 22, "BoardPosX + BatteryOffsetX + BatteryL / 2 + BatteryPocketClearance"
+                                " + BatteryBayExtraLength")
+for o in cdoc.Objects:
+    if any("<<Params>>" in e for _, e in o.ExpressionEngine):
+        o.touch()
+cdoc.recompute()
+bad = [o.Name for o in cdoc.Objects if "Invalid" in o.State]
+for n in ("Pn532PinSketch", "BatteryTraySketch"):
+    sk = cdoc.getObject(n)
+    if sk.DoF != 0 or sk.ConflictingConstraints or sk.RedundantConstraints:
+        bad.append(f"{n} DoF {sk.DoF}")
+if bad:
+    raise RuntimeError(f"K2R-33: {bad}")
+K2R33_RESULT = dict(changes=log, tray_valid=cdoc.getObject("BottomTray").Shape.isValid())
+App.Console.PrintMessage(f"K2R-33: {K2R33_RESULT}. Params saved; RFIDCase NOT saved. Run K2R-26 next.\n")

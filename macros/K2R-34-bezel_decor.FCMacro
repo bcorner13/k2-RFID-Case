@@ -1,0 +1,155 @@
+# K2R-34-bezel_decor.FCMacro
+#
+# Bradley's decorative bezel edges (added by hand in the GUI, 2026-11-04), made parametric:
+#   BezelScreenChamfer  (his "Chamfer"): two-distance chamfer on the 4 top-face edges of the screen
+#       opening: BezelScreenChamferW across the face (3.0), BezelScreenChamferD down the opening
+#       wall (2.0; must stay < BezelThick, 0.5 mm straight land left at 2.5).
+#   SpeakerSlitFillet   (his "Fillet"): R SpeakerSlitEdgeFillet (0.7) on the long top-face edges of
+#       the speaker slits (2 x GrilleSlotCount edges; must stay < GrilleSlotW / 2).
+# His two features are kept (object names Chamfer / Fillet, relabelled) and created if missing.
+# Values bind to <<Params>>#VarSet; edges are found geometrically every run (by position on the
+# top face, never stored edge numbers), so re-run this after K2R-23 / K2R-27.
+# Rebuild order: ... K2R-23 -> K2R-27 -> K2R-34.
+# Saves Params.FCStd (new variables only; running the macro is the approval). Does NOT save RFIDCase.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+TOL = 0.01
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+NEW = [
+    ("BezelScreenChamferW", 3.0, "Screen-opening chamfer width across the bezel face (Bradley, 2026-11-04)."),
+    ("BezelScreenChamferD", 2.0, "Screen-opening chamfer depth down the opening wall; < BezelThick."),
+    ("SpeakerSlitEdgeFillet", 0.7, "Fillet radius on the speaker slits' long top edges; < GrilleSlotW / 2."),
+]
+added = []
+for name, default, doc in NEW:
+    if name not in vs.PropertiesList:
+        vs.addProperty("App::PropertyLength", name, "Bezel", doc)
+        setattr(vs, name, default)
+        added.append(name)
+if added:
+    pdoc.recompute()
+    pdoc.save()
+if vs.BezelScreenChamferD.Value >= vs.BezelThick.Value:
+    raise RuntimeError("BezelScreenChamferD must be less than BezelThick")
+if vs.SpeakerSlitEdgeFillet.Value >= vs.GrilleSlotW.Value / 2:
+    raise RuntimeError("SpeakerSlitEdgeFillet must be less than GrilleSlotW / 2")
+
+doc = open_doc(CASE_PATH)
+if doc.Partial:
+    raise RuntimeError("RFIDCase is only partly loaded (via a link). Open it fully first.")
+body = doc.getObject("TopBezel")
+base = doc.getObject("BezelCounterbores")
+if body is None or base is None:
+    raise RuntimeError("TopBezel incomplete. Run K2R-23 first.")
+doc.recompute()
+TOP = vs.TrayHeight.Value + vs.BezelThick.Value
+
+
+def top_lines(shape):
+    for i, e in enumerate(shape.Edges):
+        b = e.BoundBox
+        if e.Curve.TypeId == "Part::GeomLine" and abs(b.ZMin - TOP) < TOL and abs(b.ZMax - TOP) < TOL:
+            yield "Edge%d" % (i + 1), b
+
+
+def feature(name, label, type_id, after):
+    f = doc.getObject(name)
+    if f is None or f.TypeId != type_id:
+        f = body.newObject(type_id, name)
+    f.Label = label
+    f.BaseFeature = after
+    return f
+
+
+# 1) chamfer: top-face edges lying on the screen opening's rectangle
+so = doc.getObject("ScreenOpeningSketch").Shape.BoundBox
+on = lambda v, a: abs(v - a) < TOL
+ch_edges = [n for n, b in top_lines(base.Shape)
+            if (on(b.XMin, so.XMin) and on(b.XMax, so.XMin)) or (on(b.XMin, so.XMax) and on(b.XMax, so.XMax))
+            or (on(b.YMin, so.YMin) and on(b.YMax, so.YMin)) or (on(b.YMin, so.YMax) and on(b.YMax, so.YMax))]
+if len(ch_edges) != 4:
+    raise RuntimeError(f"K2R-34: expected 4 screen-opening edges, found {ch_edges}")
+ch = feature("Chamfer", "BezelScreenChamfer", "PartDesign::Chamfer", base)
+ch.Base = (base, ch_edges)
+ch.ChamferType = "Two distances"
+ch.UseAllEdges = False
+ch.Refine = True
+ch.setExpression("Size", P + "BezelScreenChamferW")
+ch.setExpression("Size2", P + "BezelScreenChamferD")
+doc.recompute()
+
+
+def opening(shape, z):
+    for w in shape.slice(App.Vector(0, 0, 1), z):
+        b = w.BoundBox
+        if abs(b.XLength - so.XLength) < 2 * vs.BezelScreenChamferW.Value + 1 and b.XLength >= so.XLength - TOL \
+                and abs(b.YLength - so.YLength) < 2 * vs.BezelScreenChamferW.Value + 1:
+            return b
+    return None
+
+
+# Which of Size / Size2 lands on the face depends on the edges' face order: measure, swap if needed.
+b = opening(ch.Shape, TOP - 0.001)
+if b is not None and abs((b.XLength - so.XLength) / 2 - vs.BezelScreenChamferD.Value) < 0.05 \
+        and abs(vs.BezelScreenChamferW.Value - vs.BezelScreenChamferD.Value) > 0.05:
+    ch.setExpression("Size", P + "BezelScreenChamferD")
+    ch.setExpression("Size2", P + "BezelScreenChamferW")
+    doc.recompute()
+    b = opening(ch.Shape, TOP - 0.001)
+grow = None if b is None else (b.XLength - so.XLength) / 2
+if "Invalid" in ch.State or grow is None or abs(grow - vs.BezelScreenChamferW.Value) > 0.05:
+    raise RuntimeError(f"K2R-34: chamfer wrong (state {ch.State}, face growth {grow})")
+land = opening(ch.Shape, TOP - vs.BezelScreenChamferD.Value - 0.001)
+
+# 2) fillet: long top-face edges of the speaker slits (seed slit X range, pattern Y range)
+seed = doc.getObject("SpeakerSlitSketch").Shape.BoundBox
+y0 = seed.YMin
+y1 = seed.YMin + (vs.GrilleSlotCount - 1) * vs.GrilleSlotPitch.Value + vs.GrilleSlotW.Value
+fi_edges = [n for n, bb in top_lines(ch.Shape)
+            if on(bb.XMin, seed.XMin) and on(bb.XMax, seed.XMax) and bb.YLength < TOL
+            and y0 - TOL <= bb.YMin <= y1 + TOL]
+if len(fi_edges) != 2 * vs.GrilleSlotCount:
+    raise RuntimeError(f"K2R-34: expected {2 * vs.GrilleSlotCount} slit edges, found {len(fi_edges)}")
+fi = feature("Fillet", "SpeakerSlitFillet", "PartDesign::Fillet", ch)
+fi.Base = (ch, fi_edges)
+fi.UseAllEdges = False
+fi.Refine = True
+fi.setExpression("Radius", P + "SpeakerSlitEdgeFillet")
+body.Tip = fi
+for o in body.Group:
+    if o.isDerivedFrom("PartDesign::Feature"):
+        o.Visibility = (o is fi)
+doc.recompute()
+s = body.Shape
+bad = [o.Name for o in doc.Objects if "Invalid" in o.State]
+if bad or not s.isValid() or len(s.Solids) != 1:
+    raise RuntimeError(f"K2R-34: bezel not one valid solid; invalid {bad}")
+K2R34_RESULT = dict(added=added, chamfer_edges=ch_edges, chamfer_face_growth=round(grow, 3),
+                    chamfer_size_exprs=(dict(ch.ExpressionEngine)["Size"].split(".")[-1],
+                                        dict(ch.ExpressionEngine)["Size2"].split(".")[-1]),
+                    land_opening_matches=land is not None and abs(land.XLength - so.XLength) < 0.05,
+                    fillet_edges=len(fi_edges), vol=round(s.Volume, 2))
+App.Console.PrintMessage(f"K2R-34: {K2R34_RESULT} (RFIDCase not saved)\n")

@@ -10,7 +10,8 @@
 #     exactly 90 deg yaw (Bradley's hand placement had a 0.5 deg tilt; the tray is axis-aligned).
 #   - PowerSwitch: flange underside on the recess floor, axis at (PowerSwitchOffsetX, PosZ).
 #     The nut is set to the switch's placement (see the Joint008 note below).
-#   - Joints tying CaseTray/CaseBezel to anything are deleted (they fight the computed placement).
+#   - Joints tying CaseTray/CaseBezel to anything are deleted, EXCEPT K2R-32's CaseFix_ joints
+#     (standoff -> tray, tray -> bezel), which keep the case seated; this placement is their start.
 #   - Bezel heat-set inserts (Fasteners IUT objects): BezelInsert1..4 seated flush in the post holes.
 #   - Case001 (RoughCase reference envelope) is hidden, not deleted.
 # Does NOT save case_assembly.
@@ -63,6 +64,15 @@ for link_name, case_body in (("CaseTray", tray_body), ("CaseBezel", cdoc.getObje
         asm.addObject(link)
     link.Placement = App.Placement(V(ox, oy, oz), R())
 
+# With K2R-32's CaseFix_ joints the solver seats the case on the standoff (flush, so 0.1 mm off the
+# computation above: the Fasteners standoff ends 11.9 mm from the board). Solve, then place every
+# case-relative part from the case's ACTUAL position.
+if any(getattr(j, "Label", "").startswith("CaseFix_") for j in adoc.Objects):
+    adoc.recompute()
+    asm.solve()
+    adoc.recompute()
+    ox, oy, oz = adoc.getObject("CaseTray").Placement.Base
+
 
 def board_rel(dx, dy):
     return bcx + dx, bcy + dy
@@ -96,7 +106,7 @@ if nut is not None:
 case_links = {"CaseTray", "CaseBezel"}
 dropped = []
 for j in list(adoc.Objects):
-    if not hasattr(j, "JointType"):
+    if not hasattr(j, "JointType") or j.Label.startswith("CaseFix_"):   # K2R-32's case joints stay
         continue
     refs = {getattr(j, r)[0].Name for r in ("Reference1", "Reference2")
             if getattr(j, r, None) and getattr(j, r)[0] is not None}

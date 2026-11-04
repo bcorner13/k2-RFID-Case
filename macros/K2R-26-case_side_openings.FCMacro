@@ -14,6 +14,7 @@
 #   RightWallPlane   (XZ_Plane, Y = -CaseOuterL/2; sketch x = case X, sketch y = Z, normal -Y)
 #     SdSlotSketch       rect from Bradley's calipers (SdSlotFromTop0/1, SdSlotFromGlass, SdSlotH)
 #                        + SdCutoutClearance -> Pocket SdSlot
+#     SdSlotChamferSketch  slot + SdSlotChamfer -> tapered Pocket SdSlotChamfer (outside chamfer)
 # Does NOT save.
 
 import os
@@ -206,6 +207,7 @@ def pocket(name, profile, length, reversed_):
 
 
 CUT = "WallThick + CaseCutOverrun"
+SD_TAPER = "-SdSlotChamferAngle"   # negative: a positive Pocket taper widened the cut as it went in (2026-11-04: 273 vs ~50 mm3)
 
 # Bottom wall (-X). YZ_Plane normal is +X; a Pocket cuts along -X unless Reversed, so Reversed
 # cuts from the outer face inward.
@@ -236,6 +238,21 @@ rect(sk, f"{TOP} - SdSlotFromTop1 - SdCutoutClearance",
      "TrayHeight - SdSlotFromGlass + SdCutoutClearance")
 check(sk)
 last = pocket("SdSlot", sk, CUT, False)
+
+# Outside chamfer round the slot (Bradley, print 1, 2026-11-04: "1-2 mm"; K2R-33 Params): the slot
+# outline grown by SdSlotChamfer on the outer wall face, tapered at SdSlotChamferAngle as it goes
+# in. It shrinks back to the slot outline at depth SdSlotChamfer; the CaseCutOverrun beyond that
+# lies inside the slot's own void (so no faces meet exactly at the slot edge).
+CH = "SdSlotChamfer"
+sk = sketch("SdSlotChamferSketch", right_dp)
+rect(sk, f"{TOP} - SdSlotFromTop1 - SdCutoutClearance - {CH}",
+     f"TrayHeight - SdSlotFromGlass - SdSlotH - SdCutoutClearance - {CH}",
+     f"{TOP} - SdSlotFromTop0 + SdCutoutClearance + {CH}",
+     f"TrayHeight - SdSlotFromGlass + SdCutoutClearance + {CH}")
+check(sk)
+ch = get_or_new("PartDesign::Pocket", "SdSlotChamfer")
+ch.setExpression("TaperAngle", X(SD_TAPER)[1])
+last = pocket("SdSlotChamfer", sk, f"{CH} + CaseCutOverrun", False)
 
 for o in body.Group:
     if o.isDerivedFrom("PartDesign::Feature") or o.isDerivedFrom("Sketcher::SketchObject"):

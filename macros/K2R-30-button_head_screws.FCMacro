@@ -1,0 +1,107 @@
+# K2R-30-button_head_screws.FCMacro
+#
+# Case screws -> BUTTON HEADS in flush counterbores (Bradley, 2026-11-04: "use button heads";
+# head height 1.28 mm by calipers, diameter matches the model screw, 4.5). Replaces the
+# countersunk design (Bradley's stock is socket-cap + button-head M2.5, no flat heads).
+#
+# Params (group "Mounting"), shared by the case back and the bezel front (same screw family):
+#   ScrewHeadDia 4.5, ScrewHeadH 1.28 (calipers), ScrewHeadClearance 0.4 (head <-> counterbore,
+#   on diameter, so the pocket is 4.9 as Bradley set it by hand).
+#   ScrewBossTopZ = ScrewHeadH + CaseBackScrewSeat (2 mm of plastic under each back head).
+# Seeds ScrewHeadH from Bradley's hand-added CaseBackScrewDepth (1.28 = the head height). That
+# variable STAYS: his ScrewFix screw joints in case_assembly use it ("the screws are perfect").
+# Removes the countersink variables (ScrewCsHeadDia/H, ScrewCsClearance, ScrewCsAngle) once nothing
+# references them: run K2R-30, then K2R-23 (bezel counterbores), then K2R-30 again.
+#
+# Also applies the counterbore to the existing BottomTray ScrewHoles feature, exactly as K2R-20
+# now builds it, so the tray does not need a full K2R-20 re-run (which is near the bridge cap).
+# Saves Params.FCStd (running the macro is the approval to save). Does NOT save RFIDCase.
+
+import os
+import re
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+L = "App::PropertyLength"
+G = "Mounting"
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+
+head_h = vs.CaseBackScrewDepth.Value if "CaseBackScrewDepth" in vs.PropertiesList else 1.28
+PARAMS = [
+    ("ScrewHeadDia", 4.5, "Button-head screw head diameter (case back + bezel front). Bradley 2026-11-04: "
+                          "matches the model screw (4.5)."),
+    ("ScrewHeadH", head_h, "Button-head screw head height. Calipers (Bradley, 2026-11-04): 1.28."),
+    ("ScrewHeadClearance", 0.4, "Clearance: screw head <-> its counterbore, on diameter."),
+]
+added = []
+for name, default, doc in PARAMS:
+    if name not in vs.PropertiesList:
+        vs.addProperty(L, name, G, doc)
+        setattr(vs, name, default)
+        added.append(name)
+vs.setExpression("ScrewBossTopZ", "ScrewHeadH + CaseBackScrewSeat")
+vs.setDocumentationOfProperty("ScrewBossTopZ", "Derived: boss top (standoff landing) above the case bottom "
+                                               "= button head (counterbore depth) + plastic under it.")
+pdoc.recompute()
+
+# BottomTray ScrewHoles: flush counterbore from the bottom face (same settings as K2R-20).
+cdoc = open_doc(CASE_PATH)
+h = cdoc.getObject("ScrewHoles")
+if h is None:
+    raise RuntimeError("RFIDCase has no ScrewHoles. Run K2R-20 first.")
+for path, _ in list(h.ExpressionEngine):
+    h.setExpression(path, None)
+h.Threaded = False
+h.ThreadType = "None"
+h.HoleCutType = "Counterbore"
+h.HoleCutCustomValues = True
+h.DepthType = "Dimension"
+h.DrillPoint = "Flat"
+h.Reversed = True
+h.setExpression("Diameter", P + "ScrewDia + " + P + "BoltHoleClearance")
+h.setExpression("Depth", P + "ScrewBossTopZ + " + P + "CaseCutOverrun")
+h.setExpression("HoleCutDiameter", P + "ScrewHeadDia + " + P + "ScrewHeadClearance")
+h.setExpression("HoleCutDepth", P + "ScrewHeadH")
+for o in cdoc.Objects:
+    if any("<<Params>>" in e for _, e in o.ExpressionEngine):
+        o.touch()
+cdoc.recompute()
+
+# Remove the superseded variables once nothing references them.
+removed, kept = [], []
+for name in ("ScrewCsHeadDia", "ScrewCsHeadH", "ScrewCsClearance", "ScrewCsAngle"):
+    if name not in vs.PropertiesList:
+        continue
+    users = [f"{d.Name}#{o.Name}" for d in App.listDocuments().values() for o in d.Objects
+             for p, e in getattr(o, "ExpressionEngine", []) if re.search(rf"\b{name}\b", e)]
+    if users:
+        kept.append((name, users[:3]))
+    else:
+        vs.removeProperty(name)
+        removed.append(name)
+pdoc.recompute()
+pdoc.save()
+K2R30_RESULT = dict(added=added, removed=removed, still_used=kept,
+                    hole=(h.HoleCutType, str(h.HoleCutDiameter), str(h.HoleCutDepth), str(h.Depth)),
+                    tray_valid=cdoc.getObject("BottomTray").Shape.isValid())
+App.Console.PrintMessage(f"K2R-30: {K2R30_RESULT}. Params saved; RFIDCase NOT saved.\n")

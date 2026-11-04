@@ -42,11 +42,9 @@ PARAMS = [
                                         "cut. Not a fit clearance."),
     # --- Mounting ---
     ("ScrewDia", L, 2.5, "Mounting", "Case-back screw nominal diameter (M2.5)."),
-    ("ScrewCsHeadDia", L, 4.7, "Mounting", "Countersunk head diameter. ISO 14581 M2.5 table value (Claude's "
-                                           "recall); replace with the bought screw's datasheet."),
-    ("ScrewCsHeadH", L, 1.5, "Mounting", "Countersunk head height. ISO 14581 M2.5 (recall); verify."),
-    ("ScrewCsAngle", A, 90.0, "Mounting", "Countersink included angle (ISO 90 deg)."),
-    ("ScrewCsClearance", L, 0.2, "Mounting", "Clearance: screw head <-> countersink, on diameter."),
+    ("ScrewHeadDia", L, 4.5, "Mounting", "Button-head screw head diameter (back + front). Bradley 2026-11-04."),
+    ("ScrewHeadH", L, 1.28, "Mounting", "Button-head screw head height. Calipers (Bradley, 2026-11-04)."),
+    ("ScrewHeadClearance", L, 0.4, "Mounting", "Clearance: screw head <-> its counterbore, on diameter."),
     ("BoltHoleClearance", L, 0.3, "Mounting", "Clearance: screw shank <-> case-back hole, on diameter."),
     ("ScrewBossDia", L, 7.0, "Mounting", "Inner boss around each case-back screw (standoff landing)."),
     # --- RFID ---
@@ -100,8 +98,8 @@ DERIVED = [
     ("BoardPosY", D, "Layout", "Derived: board centre Y in the RFIDCase frame.",
      "(CaseMarginRight - CaseLeftEndL) / 2"),
     ("ScrewBossTopZ", L, "Mounting", "Derived: boss top (standoff landing) above the case bottom = "
-                                     "countersunk head + plastic under it.",
-     "ScrewCsHeadH + CaseBackScrewSeat"),
+                                     "button head (counterbore) + plastic under it.",
+     "ScrewHeadH + CaseBackScrewSeat"),
     ("BoardBackZ", L, "Shell", "Derived: board back plate above the case bottom.",
      "ScrewBossTopZ + StandoffHeight"),
     ("TrayHeight", L, "Shell", "Derived: tray wall top = glass face (the bezel sits on it).",

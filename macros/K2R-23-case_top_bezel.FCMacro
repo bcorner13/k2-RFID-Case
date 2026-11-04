@@ -14,7 +14,7 @@
 #   SpeakerSlitSketch (BezelTopPlane) seed slit over the cone -> Pocket SpeakerSlitSeed
 #       -> LinearPattern SpeakerSlits (GrilleSlotCount at GrilleSlotPitch along Y)
 #   BezelScrewSketch (BezelTopPlane) 4 post centres -> Pocket BezelScrewThru (screw clearance)
-#   BezelCsSketch -> tapered Pocket BezelCountersinks (head dia at the top, 90 deg cone)
+#   BezelCounterboreSketch -> Pocket BezelCounterbores (button head, flush; BezelScrewHead*, K2R-22)
 #
 # Not built: alignment lip (plan step 4). The four screws locate the bezel; a lip ring would have
 # to be cut round the posts. Add it if the test print shows the bezel shifting.
@@ -217,7 +217,7 @@ def extrude(type_id, name, profile, length, reversed_=False):
 # The fillet sits on the plain plate: on any later feature its edge names shifted when
 # CornerRadius changed (flex test: ?EdgeN, Invalid). PartDesign::Hole's countersink failed on the
 # filleted plate (2 of 4 holes cut, invalid), so the countersinks are a plain through Pocket plus
-# a tapered Pocket (TaperAngle = -ScrewCsAngle/2 gives the exact cone; tested 2026-11-04).
+# a tapered Pocket (tested 2026-11-04; replaced by button-head counterbores, K2R-30).
 # A body built with the old Hole feature is cleared and rebuilt; the Body object itself stays, so
 # case_assembly's CaseBezel link keeps its target.
 if doc.getObject("BezelScrewHoles") is not None:   # earlier Hole-based bezel
@@ -272,20 +272,27 @@ for sx, sy in CORNERS:
     g0 = g if g0 is None else g0
 check(sk)
 extrude("PartDesign::Pocket", "BezelScrewThru", sk, "BezelThick + CaseCutOverrun")
-sk = sketch("BezelCsSketch", top_dp)
+# Button-head counterbores (K2R-30), replacing the 2026-11-04 tapered countersinks.
+for name in ("BezelCountersinks", "BezelCsSketch"):
+    o = doc.getObject(name)
+    if o is None:
+        continue
+    for nxt in body.Group:
+        if getattr(nxt, "BaseFeature", None) is o:
+            nxt.BaseFeature = o.BaseFeature
+    if body.Tip is o:
+        body.Tip = o.BaseFeature
+    body.removeObject(o)
+    doc.removeObject(o.Name)
+doc.recompute()
+body.Tip = doc.getObject("BezelScrewThru")
+sk = sketch("BezelCounterboreSketch", top_dp)
 g0 = None
 for sx, sy in CORNERS:
-    g = circle(sk, f"{sx}({PX})", f"{sy}({PY})", "ScrewCsHeadDia + ScrewCsClearance", g0)
+    g = circle(sk, f"{sx}({PX})", f"{sy}({PY})", "BezelScrewHeadDia + BezelScrewHeadClearance", g0)
     g0 = g if g0 is None else g0
 check(sk)
-cs = get_or_new("PartDesign::Pocket", "BezelCountersinks")
-cs.Profile = sk
-cs.Type = "Length"
-cs.Reversed = False
-cs.setExpression("Length", X("(ScrewCsHeadDia + ScrewCsClearance - ScrewDia - BoltHoleClearance) / 2"
-                             " / tan(ScrewCsAngle / 2)")[1])
-cs.setExpression("TaperAngle", X("-ScrewCsAngle / 2")[1])
-last = finish(cs)
+last = extrude("PartDesign::Pocket", "BezelCounterbores", sk, "BezelScrewHeadH")
 
 
 for o in body.Group:

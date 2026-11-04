@@ -1,0 +1,158 @@
+# K2R-32-case_joints.FCMacro
+#
+# Joint the case to the hardware (Bradley, 2026-11-04: "use a fixed attachment from the post to
+# the bottom of the case"), so the solver keeps the case seated when Params change. Before this the
+# case was only placed by K2R-21's computation, and a Param edit (screw head 1.28 -> 2.48) left the
+# standoffs 1.1 mm inside the bosses until K2R-21 was re-run.
+#
+#   CaseFix_Tray:  Fixed joint, standoff Standoff001's FEMALE end-face outer circle  <->  the
+#                  matching boss-top circle (Ø ScrewBossDia, Z = ScrewBossTopZ) on CaseTray, so
+#                  the standoff end sits flush on the boss. Chain: board (grounded) -> StandoffFix
+#                  (K2R-12) -> standoff -> CaseFix_Tray -> tray.
+#   CaseFix_Bezel: Fixed joint, CaseTray <-> CaseBezel on the bodies' shared origin (whole-object
+#                  references, zero offsets), so the bezel always follows the tray.
+#
+# Circles are found geometrically every run (like K2R-12/14) and referenced by name, so re-run
+# this after K2R-20/26/28 rebuilds or a fastener change. The tray-side offset rotation is computed
+# from the two joint frames so the case keeps the assembly's axes (a circle's joint frame has an
+# arbitrary spin about its axis); its translation is zero, so the faces meet exactly.
+# Idempotent: deletes and recreates its own CaseFix_ joints. Does NOT save.
+
+import os
+import FreeCAD as App
+import JointObject
+import UtilsAssembly
+
+DOC_NAME = "case_assembly"
+PREFIX = "CaseFix_"
+TOL = 0.05
+STANDOFF = "Standoff001"
+
+doc = App.getDocument(DOC_NAME)
+asm = doc.getObject("Assembly")
+jg = UtilsAssembly.getJointGroup(asm)
+vs = App.getDocument("Params").getObject("VarSet")
+tray, bezel, so = doc.getObject("CaseTray"), doc.getObject("CaseBezel"), doc.getObject(STANDOFF)
+if tray is None or so is None:
+    raise RuntimeError("K2R-32: need CaseTray (K2R-21) and the K2R-12 standoffs.")
+if not any(j.Label.startswith("StandoffFix_") and j.Reference2[0] is so for j in jg.Group
+           if getattr(j, "Reference2", None)):
+    raise RuntimeError(f"K2R-32: {STANDOFF} is not seated on the board (run K2R-12).")
+
+for j in list(jg.Group):
+    if j.Label.startswith(PREFIX):
+        doc.removeObject(j.Name)
+doc.recompute()
+# Start from the assembly axes: an earlier solve (e.g. K2R-21's, with the old joints) can leave the
+# tray spun. Start position = K2R-21's computation (board centre - BoardPos, board back -
+# BoardBackZ), so the boss under the standoff can be found; the solver then seats it exactly.
+bb = doc.getObject("MaTouchBoard").Shape.BoundBox
+tray.Placement = App.Placement(App.Vector((bb.XMin + bb.XMax) / 2 - vs.BoardPosX.Value,
+                                          (bb.YMin + bb.YMax) / 2 - vs.BoardPosY.Value,
+                                          bb.ZMin - vs.BoardBackZ.Value), App.Rotation())
+if bezel is not None:
+    bezel.Placement = tray.Placement
+doc.recompute()
+
+
+def circles(shape):
+    for i, e in enumerate(shape.Edges):
+        if e.Curve.TypeId == "Part::GeomCircle":
+            yield "Edge%d" % (i + 1), e.Curve
+
+
+def standoff_end(s):
+    """Female end-face outer circle (r > 2) at the extreme opposite the male stud (as K2R-14)."""
+    cs = list(circles(s.Shape))
+    ax = cs[0][1].Axis
+    vals = [v.Point.dot(ax) for v in s.Shape.Vertexes]
+    lo, hi = min(vals), max(vals)
+    at = lambda z: [c for _, c in cs if abs(c.Center.dot(ax) - z) < TOL]
+    fz = lo if any(c.Radius > 2.0 for c in at(lo)) else hi
+    for n, c in cs:
+        if c.Radius > 2.0 and abs(c.Center.dot(ax) - fz) < TOL:
+            return n, c
+    raise RuntimeError("K2R-32: no female end circle on %s" % s.Label)
+
+
+def boss_top(t, centre_xy):
+    """Boss-top outer circle on the tray (world shape): radius ScrewBossDia/2 at Z = boss top."""
+    r = vs.ScrewBossDia.Value / 2
+    z = t.Placement.Base.z + vs.ScrewBossTopZ.Value
+    best = None
+    for n, c in circles(t.Shape):
+        if abs(c.Radius - r) < TOL and abs(c.Center.z - z) < TOL:
+            d = App.Vector(c.Center.x - centre_xy.x, c.Center.y - centre_xy.y, 0).Length
+            if best is None or d < best[0]:
+                best = (d, n, c)
+    if best is None or best[0] > 5:
+        raise RuntimeError("K2R-32: no boss-top circle under %s (boss top Z %.3f)" % (STANDOFF, z))
+    return best[1], best[2]
+
+
+fixed_idx = JointObject.JointTypes.index("Fixed")
+
+
+def new_joint(label, ref1, ref2):
+    j = jg.newObject("App::FeaturePython", "Joint")
+    JointObject.Joint(j, fixed_idx)
+    if App.GuiUp:
+        JointObject.ViewProviderJoint(j.ViewObject)
+    j.Proxy.setJointConnectors(j, [ref1, ref2])
+    j.Label = label          # after the type: Joint() rewrites type words in the Label
+    return j
+
+
+# 1) standoff -> tray (tray already placed by K2R-21, so its shape gives the boss circle).
+en, ec = standoff_end(so)
+bn, bc = boss_top(tray, ec.Center)
+# The RFIDCase frame has the assembly's axes by design (K2R-19), so the wanted rotation is the
+# identity, never "whatever the tray has now": a stale solve can leave it spun (seen 2026-11-04).
+want_rot = App.Rotation()
+j1 = new_joint(PREFIX + "Tray", [so, [en, en]], [tray, [bn, bn]])
+doc.recompute()
+# Fixed joint: so.Pl * Placement1 * Offset1 == tray.Pl * Placement2 * Offset2. Solve Offset2 for the
+# wanted tray rotation with the faces coincident, keep only its rotation (translation -> 0).
+so_jcs = so.Placement.multiply(j1.Placement1).multiply(j1.Offset1)
+tray_target = App.Placement(tray.Placement.Base, want_rot)
+off2 = tray_target.multiply(j1.Placement2).inverse().multiply(so_jcs)
+# 2) tray -> bezel on the shared body origin (created before the offset search, so the search
+# solves the full joint set: adding it afterwards flipped the tray 180 deg on the next solve).
+j2 = None
+if bezel is not None:
+    j2 = new_joint(PREFIX + "Bezel", [tray, ["", ""]], [bezel, ["", ""]])
+doc.recompute()
+# FreeCAD's offset convention isn't documented (it came out as Rz 180 here, 2026-11-04); try the candidate rotations and keep the one that
+# solves to the wanted orientation with the faces flush (checked again below).
+cands = [off2.Rotation, off2.Rotation.inverted()]
+cands += [c.multiply(App.Rotation(App.Vector(0, 0, 1), 180)) for c in list(cands)]
+cands += [App.Rotation(App.Vector(0, 0, 1), 180).multiply(c) for c in cands[:2]]
+picked = None
+for c in cands:
+    j1.Offset2 = App.Placement(App.Vector(0, 0, 0), c)
+    doc.recompute()
+    for _ in range(2):              # solve twice: the result must be stable, not a one-off
+        asm.solve()
+        doc.recompute()
+    if tray.Placement.Rotation.multiply(want_rot.inverted()).Angle < 1e-4:
+        picked = c
+        break
+if picked is None:
+    raise RuntimeError("K2R-32: no offset rotation keeps the tray on the assembly axes")
+
+for j, lab in ((j1, PREFIX + "Tray"), (j2, PREFIX + "Bezel")):
+    if j is not None:
+        j.Label = lab
+
+# checks
+end_z = standoff_end(so)[1].Center.z
+boss_z = tray.Placement.Base.z + vs.ScrewBossTopZ.Value
+rot_err = tray.Placement.Rotation.multiply(want_rot.inverted()).Angle
+res = dict(tray=str(tray.Placement), standoff_end_minus_boss_top=round(end_z - boss_z, 4),
+           tray_rotation_error_deg=round(rot_err * 57.2958, 4),
+           bezel_same=(bezel is None) or bezel.Placement.isSame(tray.Placement, 1e-6),
+           refs=(en, bn))
+if abs(end_z - boss_z) > 0.01 or rot_err > 1e-4 or not res["bezel_same"]:
+    raise RuntimeError(f"K2R-32: joints did not seat the case: {res}")
+K2R32_RESULT = res
+App.Console.PrintMessage(f"K2R-32: {res} (not saved)\n")

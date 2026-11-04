@@ -8,7 +8,7 @@
 #   TrayOutline   (XY)              rounded rect CaseOuterW x CaseOuterL, CornerRadius -> Pad TrayShell
 #   CavitySketch  (TrayTopPlane)    inner outline, WallThick in -> Pocket Cavity down to FloorThick
 #   ScrewBossSketch (FloorTopPlane) 4 circles at the board's M1-M4 pattern -> Pad ScrewBosses
-#   ScrewHoleSketch (XY)            same 4 centres -> Hole ScrewHoles, countersunk from the bottom
+#   ScrewHoleSketch (XY)            same 4 centres -> Hole ScrewHoles, button-head counterbore from the bottom
 #   Pn532RecessSketch (FloorTopPlane) PN532 outline + clearance -> Pocket down to AntennaWallThick
 #   Pn532PinSketch (Pn532FloorPlane) 2 diagonal pins -> Pad Pn532Pins
 #   BatteryTraySketch (FloorTopPlane) rectangular ring round cell + shelf -> Pad BatteryTray
@@ -285,15 +285,19 @@ h = get_or_new("PartDesign::Hole", "ScrewHoles")
 h.Profile = sk
 h.Threaded = False
 h.ThreadType = "None"
-h.HoleCutType = "Countersink"
+# Button-head screws in flush counterbores (Bradley 2026-11-04, K2R-30): pocket = head + clearance,
+# one head height deep, so CaseBackScrewSeat of plastic stays under each head.
+for path, _ in list(h.ExpressionEngine):
+    h.setExpression(path, None)
+h.HoleCutType = "Counterbore"
 h.HoleCutCustomValues = True
 h.DepthType = "Dimension"
 h.DrillPoint = "Flat"
 h.Reversed = True
 h.setExpression("Diameter", X("ScrewDia + BoltHoleClearance")[1])
 h.setExpression("Depth", X("ScrewBossTopZ + CaseCutOverrun")[1])
-h.setExpression("HoleCutDiameter", X("ScrewCsHeadDia + ScrewCsClearance")[1])
-h.setExpression("HoleCutCountersinkAngle", X("ScrewCsAngle")[1])
+h.setExpression("HoleCutDiameter", X("ScrewHeadDia + ScrewHeadClearance")[1])
+h.setExpression("HoleCutDepth", X("ScrewHeadH")[1])
 finish(h)
 
 # 6 PN532 recess (thin antenna wall) + locating pins ------------------------------------------
@@ -305,17 +309,18 @@ pocket("Pn532Recess", sk, "FloorThick - AntennaWallThick")
 
 pn_dp = datum("Pn532FloorPlane", XY, "AntennaWallThick")
 sk = sketch("Pn532PinSketch", pn_dp)
-# Diagonal holes (+X,+Y) and (-X,-Y) of the module as placed; Pn532HoleInset from both edges.
-g = circle(sk, f"{PNX} + Pn532BoardL / 2 - Pn532HoleInset", f"{PNY} + Pn532BoardW / 2 - Pn532HoleInset",
+# Diagonal holes (+X,-Y) and (-X,+Y) of the module as placed (print 1, 2026-11-04: the other
+# diagonal was wrong; the PCB is asymmetric); Pn532HoleInset (7.3, measured) from both edges.
+g = circle(sk, f"{PNX} + Pn532BoardL / 2 - Pn532HoleInset", f"{PNY} - Pn532BoardW / 2 + Pn532HoleInset",
            "Pn532HoleDia - Pn532PinClearance")
-circle(sk, f"{PNX} - Pn532BoardL / 2 + Pn532HoleInset", f"{PNY} - Pn532BoardW / 2 + Pn532HoleInset",
+circle(sk, f"{PNX} - Pn532BoardL / 2 + Pn532HoleInset", f"{PNY} + Pn532BoardW / 2 - Pn532HoleInset",
        "Pn532HoleDia - Pn532PinClearance", g)
 check(sk)
 pad("Pn532Pins", sk, "Pn532PinHeight")
 
 # 7b battery tray (cell length along X, shelf at -X), lead gap, vents ---------------------------
 IX0 = f"{CLX} - BatteryL / 2 - BatteryShelfLength - BatteryPocketClearance"
-IX1 = f"{CLX} + BatteryL / 2 + BatteryPocketClearance"
+IX1 = f"{CLX} + BatteryL / 2 + BatteryPocketClearance + BatteryBayExtraLength"   # K2R-33: print 1 was 0.5 short
 IY0 = f"{CLY} - BatteryW / 2 - BatteryPocketClearance"
 IY1 = f"{CLY} + BatteryW / 2 + BatteryPocketClearance"
 T = "BatteryTrayWallThick"

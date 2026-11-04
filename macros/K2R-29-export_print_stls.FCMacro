@@ -54,9 +54,11 @@ PARTS = [
 
 
 def overhang_regions(mesh, bed_tol=0.05):
-    """Group down-facing >45 deg facets not on the bed into connected regions."""
+    """Group down-facing >45 deg facets whose centre is above the bed into connected regions."""
     idx = [i for i, f in enumerate(mesh.Facets)
-           if f.Normal.z < -OVERHANG_COS and min(p[2] for p in f.Points) > bed_tol]
+           # facet CENTRE above the bed, not "no vertex on the bed": a long chamfer strip rising from
+           # the bed is meshed as thin triangles that each touch it, and was missed (2026-11-04).
+           if f.Normal.z < -OVERHANG_COS and sum(p[2] for p in f.Points) / 3 > bed_tol]
     if not idx:
         return []
     sub = mesh.copy()
