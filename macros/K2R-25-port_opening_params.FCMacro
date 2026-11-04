@@ -1,0 +1,95 @@
+# K2R-25-port_opening_params.FCMacro
+#
+# Params for the side openings (Bradley, 2026-11-04: "build the openings from the photo estimate").
+# Heights come from images/IMG_0850.jpeg (port edge, glass up; Bradley's 12.97 mm stack). Read off
+# an angled photo, so ESTIMATES (about +/-0.5 mm): replace PortZAboveBack with a caliper reading
+# (back plate face -> USB-C centre) and the buttons and microSD move with it.
+#   USB-C centre    ~3.4 mm above the back plate face (~9.6 below the glass)
+#   buttons         ~1.0 mm above the USB-C centre (just under the PCB)
+#   microSD         CALIPERS (Bradley, 2026-11-04), not the photo: SdSlot* below
+# USB-C (UART port, Bradley 2026-11-04): a direct-plug opening sized for a slim cable overmold,
+# until the panel-socket extension is chosen.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import re
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+
+L = "App::PropertyLength"
+D = "App::PropertyDistance"
+G = "Ports"
+PARAMS = [
+    ("PortZAboveBack", L, 3.4, "USB-C centre above the board's back plate face. ESTIMATE from IMG_0850; "
+                               "replace with calipers. Drives every side opening's height."),
+    ("ButtonZOffset", D, 1.0, "Reset/Boot actuator centre above the USB-C centre. ESTIMATE (IMG_0850)."),
+    ("UsbCPlugW", L, 8.5, "USB-C cable overmold width (slim cable). ESTIMATE; replace with the cable "
+                          "or the panel socket."),
+    ("UsbCPlugH", L, 4.5, "USB-C cable overmold height (slim cable). ESTIMATE."),
+    ("UsbCOpeningRadius", L, 1.5, "USB-C opening corner radius (sketch arcs)."),
+    ("PortCutoutClearance", L, 0.5, "Clearance: USB-C plug overmold <-> its opening, per side."),
+    ("ButtonHoleDia", L, 2.0, "Reset/Boot pin hole diameter (Bradley, 2026-11-04: pin holes)."),
+    # microSD opening, calipers (Bradley, 2026-11-04), measured on the assembled unit's right edge:
+    ("SdSlotFromGlass", L, 6.15, "Glass face -> near (top) edge of the microSD slot. Calipers."),
+    ("SdSlotH", L, 3.0, "microSD slot opening height. Calipers."),
+    ("SdSlotFromTop0", L, 16.0, "Glass's landscape TOP edge (+X) -> near end of the slot. Calipers."),
+    ("SdSlotFromTop1", L, 33.0, "Glass's landscape TOP edge (+X) -> far end of the slot. Calipers."),
+    ("SdCutoutClearance", L, 0.5, "Clearance: microSD slot <-> case opening, per side."),
+]
+# Superseded the same day by the calipers above; removed once nothing references them
+# (re-run this macro after K2R-26 has rebuilt SdSlotSketch).
+OBSOLETE = ["SdZOffset", "SdCardW", "SdCardT"]
+DERIVED = [
+    ("PortZ", L, "Derived: USB-C centre height in the RFIDCase frame.", "BoardBackZ + PortZAboveBack"),
+]
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    doc = App.openDocument(PARAMS_PATH)
+vs = doc.getObject("VarSet")
+for need in ("BoardBackZ", "UsbUartPosY", "BtnResetPosY", "BtnBootPosY", "SdSlotPosX"):
+    if need not in vs.PropertiesList:
+        raise RuntimeError(f"Params has no {need}. Run K2R-07 and K2R-19 first.")
+
+added, skipped = [], []
+for name, ptype, default, docstr in PARAMS:
+    if name in vs.PropertiesList:
+        skipped.append(name)
+        continue
+    vs.addProperty(ptype, name, G, docstr)
+    setattr(vs, name, default)
+    added.append(name)
+for name, ptype, docstr, expr in DERIVED:
+    if name not in vs.PropertiesList:
+        vs.addProperty(ptype, name, G, docstr)
+        added.append(name)
+    vs.setExpression(name, expr)
+removed, kept = [], []
+for name in OBSOLETE:
+    if name not in vs.PropertiesList:
+        continue
+    users = [f"{d.Name}#{o.Name}" for d in App.listDocuments().values() for o in d.Objects
+             for _, e in getattr(o, "ExpressionEngine", []) if re.search(rf"\b{name}\b", e)]
+    if users:
+        kept.append((name, users[:3]))
+    else:
+        vs.removeProperty(name)
+        removed.append(name)
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-25: added {added}; skipped {skipped}; removed {removed}; "
+                         f"still referenced {kept}\n")
