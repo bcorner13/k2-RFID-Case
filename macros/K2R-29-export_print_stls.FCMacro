@@ -1,0 +1,101 @@
+# K2R-29-export_print_stls.FCMacro
+#
+# Print orientation + STL export for the two RFIDCase parts (Bradley, 2026-11-04).
+#   BottomTray: as modelled, floor (case back) on the bed.
+#   TopBezel:   FACE DOWN: rotated 180 deg about X, so the visible front prints on the bed (bed
+#               finish on the show face) and its flat underside faces up.
+# Each part is centred on X/Y = 0 with Z min = 0 (CAD_STANDARDS: centred for the K2 Plus bed).
+# The MODEL is not changed: transformed copies of the body shapes are meshed and written to stl/.
+#
+# Checks per part (reported in K2R29_RESULT, raises on a hard failure):
+#   - shape valid, one solid; bounding box inside the K2 Plus bed (350 x 350 x 350)
+#   - mesh: solid (closed), no non-manifold edges, one component
+#   - overhang: facets facing down steeper than 45 deg (normal z < -cos 45) that are NOT on the bed,
+#     grouped into regions (bounding box + area) so they can be inspected
+# Writes stl/RFIDCase-BottomTray.stl and stl/RFIDCase-TopBezel.stl. Does NOT save any FCStd.
+
+import os
+import math
+import FreeCAD as App
+import Mesh
+import MeshPart
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+TARGET = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+OUT = os.path.join(PROJECT_DIR, "stl")
+BED = (350.0, 350.0, 350.0)          # Creality K2 Plus build volume
+LIN_DEFL, ANG_DEFL = 0.01, math.radians(5)
+# 45 deg exactly (the countersink cones) prints fine; the small margin keeps tessellation noise
+# on those cones out of the report.
+OVERHANG_COS = math.cos(math.radians(45)) + 0.02
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(TARGET):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET)
+if doc.Partial:
+    raise RuntimeError("RFIDCase is only partly loaded (via a link). Open it fully first.")
+doc.recompute()
+os.makedirs(OUT, exist_ok=True)
+
+PARTS = [
+    ("BottomTray", App.Rotation()),
+    ("TopBezel", App.Rotation(App.Vector(1, 0, 0), 180)),
+]
+
+
+def overhang_regions(mesh, bed_tol=0.05):
+    """Group down-facing >45 deg facets not on the bed into connected regions."""
+    idx = [i for i, f in enumerate(mesh.Facets)
+           if f.Normal.z < -OVERHANG_COS and min(p[2] for p in f.Points) > bed_tol]
+    if not idx:
+        return []
+    sub = mesh.copy()
+    keep = set(idx)
+    sub.removeFacets([i for i in range(mesh.CountFacets) if i not in keep])
+    regions = []
+    for comp in sub.getSeparateComponents():
+        bb = comp.BoundBox
+        regions.append(dict(area=round(comp.Area, 2),
+                            bb=[round(v, 2) for v in (bb.XMin, bb.XMax, bb.YMin, bb.YMax, bb.ZMin, bb.ZMax)]))
+    return sorted(regions, key=lambda r: -r["area"])
+
+
+result = {}
+for name, rot in PARTS:
+    body = doc.getObject(name)
+    if body is None:
+        raise RuntimeError(f"RFIDCase has no {name}.")
+    shape = body.Shape.copy()
+    if not shape.isValid() or len(shape.Solids) != 1:
+        raise RuntimeError(f"{name}: shape not one valid solid")
+    shape.rotate(App.Vector(0, 0, 0), rot.Axis, math.degrees(rot.Angle))
+    # optimalBoundingBox: the plain BoundBox of a rotated shape with curved faces is loose
+    # (83.96 vs 83.3 on the tray), which would mis-centre an asymmetric part.
+    bb = shape.optimalBoundingBox()
+    shape.translate(App.Vector(-(bb.XMin + bb.XMax) / 2, -(bb.YMin + bb.YMax) / 2, -bb.ZMin))
+    bb = shape.optimalBoundingBox()
+    if bb.XLength > BED[0] or bb.YLength > BED[1] or bb.ZLength > BED[2]:
+        raise RuntimeError(f"{name}: {bb} exceeds the K2 Plus bed")
+    mesh = MeshPart.meshFromShape(Shape=shape, LinearDeflection=LIN_DEFL,
+                                  AngularDeflection=ANG_DEFL, Relative=False)
+    path = os.path.join(OUT, f"RFIDCase-{name}.stl")
+    mesh.write(path)
+    comps = mesh.countComponents()
+    res = dict(file=os.path.relpath(path, PROJECT_DIR), facets=mesh.CountFacets,
+               size=[round(bb.XLength, 2), round(bb.YLength, 2), round(bb.ZLength, 2)],
+               closed=mesh.isSolid(), non_manifold=mesh.hasNonManifolds(), components=comps,
+               volume_shape=round(shape.Volume, 1), volume_mesh=round(mesh.Volume, 1),
+               overhangs=overhang_regions(mesh))
+    if not res["closed"] or res["non_manifold"] or comps != 1:
+        raise RuntimeError(f"{name}: mesh not watertight/manifold: {res}")
+    result[name] = res
+
+K2R29_RESULT = result
+App.Console.PrintMessage(f"K2R-29: {K2R29_RESULT}\n")

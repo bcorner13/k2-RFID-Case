@@ -87,6 +87,8 @@ PARAMS = [
                                                   "active area, so no pixels are covered."),
     # --- Power ---
     ("PowerSwitchOffsetX", D, -23.95, "Layout", "Switch axis from the board centre, X. Measured."),
+    ("PowerSwitchBossFloorOverlap", L, 0.5, "Power", "Geometric: the switch boss sinks this far into the floor. "
+     "A boss exactly tangent to the floor top meshes non-manifold (STL export, 2026-11-04)."),
 ]
 DERIVED = [
     ("CaseOuterW", L, "Shell", "Derived: case outer width along X.",
@@ -106,8 +108,8 @@ DERIVED = [
      "BoardBackZ + BoardEnvelopeT"),
     ("Pn532PinHeight", L, "RFID", "Derived: PN532 pin height = PCB + stake length.",
      "Pn532PcbT + Pn532StakeLen"),
-    ("PowerSwitchPosZ", L, "Power", "Derived: switch axis height, boss bottom on the floor top.",
-     "FloorThick + PowerSwitchBossDia / 2"),
+    ("PowerSwitchPosZ", L, "Power", "Derived: switch axis height, boss sunk PowerSwitchBossFloorOverlap into the floor.",
+     "FloorThick + PowerSwitchBossDia / 2 - PowerSwitchBossFloorOverlap"),
 ]
 
 for d in App.listDocuments().values():
