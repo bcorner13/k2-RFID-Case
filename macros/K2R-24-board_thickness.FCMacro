@@ -1,0 +1,44 @@
+# K2R-24-board_thickness.FCMacro
+#
+# Bradley, 2026-11-04 (calipers): the assembled MaTouch unit is 12.97 mm, glass face -> back
+# plate. Replaces the 14 mm BoardEnvelopeT (2026-10-31). Everything that depends on it follows:
+# the MaTouchBoard filler slab, TrayHeight (so the tray walls and the bezel's seat on the glass),
+# and K2R-21's case placement in case_assembly.
+# Only rewrites the value if it is still the old 14 mm, so re-running is harmless.
+#
+# Saves Params.FCStd. Running the macro is the approval to save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+OLD, NEW = 14.0, 12.97
+
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(
+            f"Another Params document is open ({d.FileName}). Close it first, then re-run.")
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(PARAMS_PATH):
+        doc = d
+if doc is None:
+    doc = App.openDocument(PARAMS_PATH)
+vs = doc.getObject("VarSet")
+cur = vs.BoardEnvelopeT.Value
+if abs(cur - OLD) < 1e-9:
+    vs.BoardEnvelopeT = NEW
+    vs.setDocumentationOfProperty(
+        "BoardEnvelopeT", "Assembled MaTouch unit, glass face -> back plate. Calipers (Bradley, "
+                          "2026-11-04): 12.97 mm (was 14 on 2026-10-31).")
+    msg = f"BoardEnvelopeT {OLD} -> {NEW}"
+else:
+    msg = f"BoardEnvelopeT is {cur}, not {OLD}: left alone"
+doc.recompute()
+doc.save()
+App.Console.PrintMessage(f"K2R-24: {msg}\n")

@@ -86,7 +86,7 @@ Source column: **spec** = QT4300H40R10-V03 panel spec in the prototype repo; **M
 | PcbHoleSpanX | Length | 56.15 mm | Board | brd: M1–M4 hole centres, symmetric about the board centre |
 | PcbHoleSpanY | Length | 94.50 mm | Board | brd: M1–M4 |
 | PcbHoleDrill | Length | 3.2 mm | Board | brd: hole drill (package named "M2.5"; the back-plate inserts behind it are M2.5, confirmed 2026-11-02) |
-| BoardEnvelopeW / BoardEnvelopeL / BoardEnvelopeT | Length | 68 / 105 / 14 mm | Board | **calipers (Bradley)**: assembled MaTouch unit (LCD + PCB + black back plate with brass inserts, photo `~/Downloads/IMG_0832.jpeg`). W along X, L along Y. Distinct from PcbWidth/PcbLength (bare PCB, .brd) |
+| BoardEnvelopeW / BoardEnvelopeL / BoardEnvelopeT | Length | 68 / 105 / 12.97 mm (T: calipers 2026-11-04, was 14; K2R-24) | Board | **calipers (Bradley)**: assembled MaTouch unit (LCD + PCB + black back plate with brass inserts, photo `~/Downloads/IMG_0832.jpeg`). W along X, L along Y. Distinct from PcbWidth/PcbLength (bare PCB, .brd) |
 | BoardEnvelopeCornerRadius | Length | 3.0 mm | Board | **calipers (Bradley)**: plan-view corner radius of the assembled unit |
 | UsbUartPosY / UsbNativePosY | Length | +4.62 / +16.29 mm | Ports | brd: USB-C centres on the **+X long edge**, from board centre |
 | BtnResetPosY / BtnBootPosY | Length | −4.69 / −11.78 mm | Ports | brd: TS24CA side buttons, +X edge |
