@@ -28,7 +28,8 @@ PARAMS = [
     # --- Shell ---
     ("WallThick", L, 2.4, "Shell", "Side wall thickness (CAD_STANDARDS 2-3 mm)."),
     ("FloorThick", L, 2.4, "Shell", "Case back (floor) thickness."),
-    ("CornerRadius", L, 6.0, "Shell", "Plan-view outer corner radius (sketch arcs)."),
+    ("CornerRadius", L, 4.0, "Shell", "Plan-view outer corner radius (sketch arcs); 4 leaves room "
+                                     "between the corner countersinks and the edge fillet."),
     ("BezelThick", L, 2.5, "Shell", "Top bezel plate thickness over the glass (2.5: room under the "
                                     "countersunk front screws, K2R-22)."),
     ("CaseMarginTop", L, 7.9, "Shell", "Case outer edge past the board, landscape TOP (+X)."),
@@ -36,6 +37,7 @@ PARAMS = [
     ("CaseMarginRight", L, 4.2, "Shell", "Case outer edge past the board, landscape RIGHT (-Y, microSD)."),
     ("CaseLeftEndL", L, 45.5, "Shell", "Board LEFT edge (+Y) -> case outer left face: the grip end "
                                        "holding battery, speaker, switch."),
+    ("EdgeFillet", L, 1.0, "Shell", "Outer perimeter fillet: tray bottom edge + bezel top edge (K2R-27)."),
     ("CaseCutOverrun", L, 0.5, "Shell", "Geometric: how far a cut overshoots its target face for a clean "
                                         "cut. Not a fit clearance."),
     # --- Mounting ---
@@ -51,7 +53,11 @@ PARAMS = [
     ("AntennaWallThick", L, 1.2, "RFID", "Case back under the PN532 antenna (thin for read range)."),
     ("Pn532HoleDia", L, 2.93, "RFID", "PN532 mounting-hole diameter. Calipers (Bradley, 2026-11-04)."),
     ("Pn532PinClearance", L, 0.3, "RFID", "Clearance: locating pin <-> PN532 hole, on diameter."),
-    ("Pn532PinHeight", L, 3.0, "RFID", "Locating pin height above the recess floor (PCB ~1.6 + heat-stake tip)."),
+    ("Pn532PinHeight", L, 3.0, "RFID", "Derived (see DERIVED): locating pin height above the recess floor."),
+    ("Pn532PcbT", L, 1.6, "RFID", "PN532 bare PCB thickness at the mounting holes. ESTIMATE (standard 1.6); "
+                                  "measure."),
+    ("Pn532StakeLen", L, 2.4, "RFID", "Pin length above the PCB, melted over to hold the board (heat-staking, "
+                                      "Bradley 2026-11-04; or a push-on nut). ~1 pin diameter."),
     ("Pn532PocketClearance", L, 0.3, "RFID", "Clearance: PN532 board edge <-> its recess wall, per side."),
     ("Pn532OffsetX", D, 5.83, "Layout", "PN532 centre from the board centre, X. Measured in case_assembly."),
     ("Pn532OffsetY", D, 7.58, "Layout", "PN532 centre from the board centre, Y. Measured in case_assembly."),
@@ -98,6 +104,8 @@ DERIVED = [
      "ScrewBossTopZ + StandoffHeight"),
     ("TrayHeight", L, "Shell", "Derived: tray wall top = glass face (the bezel sits on it).",
      "BoardBackZ + BoardEnvelopeT"),
+    ("Pn532PinHeight", L, "RFID", "Derived: PN532 pin height = PCB + stake length.",
+     "Pn532PcbT + Pn532StakeLen"),
     ("PowerSwitchPosZ", L, "Power", "Derived: switch axis height, boss bottom on the floor top.",
      "FloorThick + PowerSwitchBossDia / 2"),
 ]

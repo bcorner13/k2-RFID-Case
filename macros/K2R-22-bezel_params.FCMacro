@@ -28,10 +28,19 @@ PARAMS = [
                              "5 mm wall-to-board gap on the bottom (USB-C) side."),
     ("BezelPostInset", L, 1.5, "Post centre from the cavity's inner wall, both directions (posts merge "
                                "into the walls)."),
-    ("BezelInsertHoleDia", L, 3.6, "Heat-set insert hole diameter. PLACEHOLDER for an M2.5 insert: use "
-                                   "the insert maker's recommended hole."),
-    ("BezelInsertHoleDepth", L, 6.0, "Heat-set insert hole depth from the post top (insert length + room "
-                                     "for an M2.5 x 8 screw tip). PLACEHOLDER."),
+    ("BezelInsertHoleDia", L, 3.6, "Derived (see below): insert hole diameter = insert D2 (bottom). Bradley 2026-11-04: the hole is D2 and the rest melts in."),
+    ("BezelInsertOD", L, 3.5, "Heat-set insert D1: TOP (widest) outside diameter. Bradley's hardware box "
+                              "(2026-11-04); Fasteners IUT insert 'M2.5x2.5-Insert' in RFIDCase."),
+    ("BezelInsertOD2", L, 3.1, "Heat-set insert D2: BOTTOM outside diameter (tapered insert). Bradley's box."),
+    ("BezelInsertHoleDepth", L, 6.0, "Derived (see below): heat-set insert hole depth from the post top."),
+    ("BezelInsertL", L, 2.5, "Heat-set insert length. Bradley 2026-11-04: M2.5 x 2.5 mm inserts (IUT type, "
+                             "as in the Fasteners WB; its M2.5 table row: OD 4.55, hole 4.00 at 5.74 long)."),
+    ("BezelInsertTipRoom", L, 1.5, "Hole depth below the insert for the front screw's tip "
+                                   "(M2.5 x 5 or x 6 through the 2.5 bezel)."),
+]
+DERIVED = [
+    ("BezelInsertHoleDepth", "BezelInsertL + BezelInsertTipRoom"),
+    ("BezelInsertHoleDia", "BezelInsertOD2"),
 ]
 
 for d in App.listDocuments().values():
@@ -59,6 +68,27 @@ for name, ptype, default, docstr in PARAMS:
 if abs(vs.BezelThick.Value - 2.0) < 1e-9:
     vs.BezelThick = 2.5
     added.append("BezelThick 2.0 -> 2.5")
+# CornerRadius 6 -> 4 (2026-11-04): with R6 the corner posts' countersink rims came 0.58 mm from
+# the curved outer surface, inside the 1 mm EdgeFillet (+X countersinks failed to cut). R4 leaves
+# ~1.4 mm. The posts can't move inward (5 mm wall-to-board gap) or along the walls (battery tray).
+if abs(vs.CornerRadius.Value - 6.0) < 1e-9:
+    vs.CornerRadius = 4.0
+    vs.setDocumentationOfProperty("CornerRadius", "Plan-view outer corner radius (sketch arcs). 4, not 6: "
+                                  "room between the corner countersinks and the edge fillet (K2R-22).")
+    added.append("CornerRadius 6 -> 4")
+for name, expr in DERIVED:
+    vs.setExpression(name, expr)
+# Same-day taper/interference variables, superseded by "hole = D2" (Bradley). Removed once no
+# expression uses them: re-run this macro after K2R-28 has rebuilt the insert holes.
+import re
+removed = []
+for name in ("BezelInsertHoleDia2", "BezelInsertTaper", "BezelInsertInterference"):  # dependents first
+    if name in vs.PropertiesList and not any(
+            re.search(rf"\b{name}\b", e) for dd in App.listDocuments().values() for o in dd.Objects
+            for p, e in getattr(o, "ExpressionEngine", []) if not (o is vs and p == name)):
+        vs.removeProperty(name)
+        removed.append(name)
+added.append(f"removed {removed}")
 
 doc.recompute()
 doc.save()

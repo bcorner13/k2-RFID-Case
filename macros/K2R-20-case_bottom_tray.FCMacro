@@ -17,8 +17,7 @@
 #   PowerSwitchBossSketch (SwitchBossPlane, XZ-parallel) -> Pad PowerSwitchBoss
 #   PowerSwitchRecessSketch (SwitchOuterPlane) -> Pocket PowerSwitchRecess
 #   PowerSwitchHoleSketch (SwitchOuterPlane)   -> Pocket PowerSwitchHole
-#   BezelPostSketch (FloorTopPlane) 4 corner posts -> Pad BezelPosts       (needs K2R-22)
-#   BezelInsertSketch (TrayTopPlane) -> Pocket BezelInsertHoles (heat-set inserts)
+#   (bezel posts + insert holes: K2R-28; side openings: K2R-26; edge fillets: K2R-27)
 #
 # Not yet: USB-C panel socket, microSD, Reset/Boot pin holes (their Z in the board stack is not
 # measured), lip groove, edge fillets, TopBezel.
@@ -72,7 +71,10 @@ def X(s):
     """Param expression -> (current value, bound expression string)."""
     expr = re.sub(r"\b([A-Z][A-Za-z0-9]*)\b",
                   lambda m: P + m.group(1) if m.group(1) in NAMES else m.group(1), s)
-    val = eval(s, {"__builtins__": {}}, dict(VALS))
+    # FreeCAD expressions take angles in degrees; mirror that for the Python-side value.
+    ns = dict(VALS, tan=lambda a: math.tan(math.radians(a)), cos=lambda a: math.cos(math.radians(a)),
+              atan=lambda v: math.degrees(math.atan(v)))
+    val = eval(s, {"__builtins__": {}}, ns)
     return float(val), expr
 
 
@@ -366,25 +368,8 @@ check(sk)
 pocket("PowerSwitchHole", sk,
        "PowerSwitchRecessDepth + PowerSwitchPanelThick + CaseCutOverrun", reversed_=True)
 
-# 9 bezel posts + heat-set insert holes (K2R-22; front M2.5 screws through the TopBezel) ---------
-if "BezelPostDia" in NAMES:
-    PX = "CaseOuterW / 2 - WallThick - BezelPostInset"
-    PY = "CaseOuterL / 2 - WallThick - BezelPostInset"
-    POSTS = [(f"{sx}({PX})", f"{sy}({PY})") for sx, sy in (("", ""), ("-", ""), ("-", "-"), ("", "-"))]
-    sk = sketch("BezelPostSketch", floor_dp)
-    g0 = None
-    for px, py in POSTS:
-        g = circle(sk, px, py, "BezelPostDia", g0)
-        g0 = g if g0 is None else g0
-    check(sk)
-    pad("BezelPosts", sk, "TrayHeight - FloorThick")
-    sk = sketch("BezelInsertSketch", top_dp)
-    g0 = None
-    for px, py in POSTS:
-        g = circle(sk, px, py, "BezelInsertHoleDia", g0)
-        g0 = g if g0 is None else g0
-    check(sk)
-    pocket("BezelInsertHoles", sk, "BezelInsertHoleDepth")
+# 9 bezel posts + heat-set insert holes: moved to K2R-28 (this macro was hitting the bridge's
+# ~30 s cap). Run K2R-28 after this one.
 last = body.Tip
 
 for o in body.Group:

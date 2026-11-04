@@ -4,8 +4,9 @@
 # Heights come from images/IMG_0850.jpeg (port edge, glass up; Bradley's 12.97 mm stack). Read off
 # an angled photo, so ESTIMATES (about +/-0.5 mm): replace PortZAboveBack with a caliper reading
 # (back plate face -> USB-C centre) and the buttons and microSD move with it.
-#   USB-C centre    ~3.4 mm above the back plate face (~9.6 below the glass)
-#   buttons         ~1.0 mm above the USB-C centre (just under the PCB)
+#   USB-C centre    CALIPERS (Bradley, 2026-11-04): receptacle outside edge 10.14 below the glass,
+#                   so centre 8.51 below (the photo estimate, 9.6, was 1.1 mm off)
+#   buttons         ~1.0 mm above the USB-C centre (just under the PCB): still the photo ESTIMATE
 #   microSD         CALIPERS (Bradley, 2026-11-04), not the photo: SdSlot* below
 # USB-C (UART port, Bradley 2026-11-04): a direct-plug opening sized for a slim cable overmold,
 # until the panel-socket extension is chosen.
@@ -27,8 +28,10 @@ L = "App::PropertyLength"
 D = "App::PropertyDistance"
 G = "Ports"
 PARAMS = [
-    ("PortZAboveBack", L, 3.4, "USB-C centre above the board's back plate face. ESTIMATE from IMG_0850; "
-                               "replace with calipers. Drives every side opening's height."),
+    ("UsbCFromGlass", L, 10.14, "Glass face -> outside (back-plate-side) edge of the USB-C receptacle. "
+                                "Calipers (Bradley, 2026-11-04)."),
+    ("UsbCReceptacleH", L, 3.26, "USB-C receptacle shell height (typical spec value, not measured): "
+                                 "centre = UsbCFromGlass - this / 2 below the glass."),
     ("ButtonZOffset", D, 1.0, "Reset/Boot actuator centre above the USB-C centre. ESTIMATE (IMG_0850)."),
     ("UsbCPlugW", L, 8.5, "USB-C cable overmold width (slim cable). ESTIMATE; replace with the cable "
                           "or the panel socket."),
@@ -45,9 +48,11 @@ PARAMS = [
 ]
 # Superseded the same day by the calipers above; removed once nothing references them
 # (re-run this macro after K2R-26 has rebuilt SdSlotSketch).
-OBSOLETE = ["SdZOffset", "SdCardW", "SdCardT"]
+OBSOLETE = ["SdZOffset", "SdCardW", "SdCardT",
+            "PortZAboveBack"]   # photo estimate 3.4, replaced by UsbCFromGlass (calipers)
 DERIVED = [
-    ("PortZ", L, "Derived: USB-C centre height in the RFIDCase frame.", "BoardBackZ + PortZAboveBack"),
+    ("PortZ", L, "Derived: USB-C centre height in the RFIDCase frame (glass face = TrayHeight).",
+     "TrayHeight - UsbCFromGlass + UsbCReceptacleH / 2"),
 ]
 
 for d in App.listDocuments().values():

@@ -7,12 +7,14 @@
 #
 #   BezelBasePlane (Z TrayHeight), BezelTopPlane (Z TrayHeight + BezelThick)
 #   BezelOutline (BezelBasePlane)  rounded rect CaseOuterW x CaseOuterL -> Pad BezelPlate
+#   [BezelEdgeFillet inserted here by K2R-27]
 #   ScreenOpeningSketch (BezelTopPlane) glass outline (BoardEnvelopeW x L at BoardPos) inset by
 #       ScreenMaskBottom (-X) / ScreenMaskTop (+X) / ScreenMaskSide (+/-Y), grown by
 #       ScreenOpeningMaskReveal -> Pocket ScreenOpening
 #   SpeakerSlitSketch (BezelTopPlane) seed slit over the cone -> Pocket SpeakerSlitSeed
 #       -> LinearPattern SpeakerSlits (GrilleSlotCount at GrilleSlotPitch along Y)
-#   BezelScrewSketch (BezelTopPlane) the 4 post centres -> Hole BezelScrewHoles, countersunk on top
+#   BezelScrewSketch (BezelTopPlane) 4 post centres -> Pocket BezelScrewThru (screw clearance)
+#   BezelCsSketch -> tapered Pocket BezelCountersinks (head dia at the top, 90 deg cone)
 #
 # Not built: alignment lip (plan step 4). The four screws locate the bezel; a lip ring would have
 # to be cut round the posts. Add it if the test print shows the bezel shifting.
@@ -65,7 +67,9 @@ def X(s):
     """Param expression -> (current value, bound expression string)."""
     expr = re.sub(r"\b([A-Z][A-Za-z0-9]*)\b",
                   lambda m: P + m.group(1) if m.group(1) in NAMES else m.group(1), s)
-    return float(eval(s, {"__builtins__": {}}, dict(VALS))), expr
+    # FreeCAD expressions take angles in degrees; mirror that for the Python-side value.
+    ns = dict(VALS, tan=lambda a: math.tan(math.radians(a)), cos=lambda a: math.cos(math.radians(a)))
+    return float(eval(s, {"__builtins__": {}}, ns)), expr
 
 
 doc = None
@@ -209,6 +213,19 @@ def extrude(type_id, name, profile, length, reversed_=False):
     return finish(f)
 
 
+# Order (2026-11-04): plate -> [BezelEdgeFillet, K2R-27] -> opening -> slits -> screw holes.
+# The fillet sits on the plain plate: on any later feature its edge names shifted when
+# CornerRadius changed (flex test: ?EdgeN, Invalid). PartDesign::Hole's countersink failed on the
+# filleted plate (2 of 4 holes cut, invalid), so the countersinks are a plain through Pocket plus
+# a tapered Pocket (TaperAngle = -ScrewCsAngle/2 gives the exact cone; tested 2026-11-04).
+# A body built with the old Hole feature is cleared and rebuilt; the Body object itself stays, so
+# case_assembly's CaseBezel link keeps its target.
+if doc.getObject("BezelScrewHoles") is not None:   # earlier Hole-based bezel
+    for o in reversed(list(body.Group)):
+        body.removeObject(o)
+        doc.removeObject(o.Name)
+    doc.recompute()
+
 base_dp = datum("BezelBasePlane", XY, "TrayHeight")
 top_dp = datum("BezelTopPlane", XY, "TrayHeight + BezelThick")
 
@@ -216,6 +233,7 @@ sk = sketch("BezelOutline", base_dp)
 rrect(sk, "CaseOuterW", "CaseOuterL", "CornerRadius")
 check(sk)
 extrude("PartDesign::Pad", "BezelPlate", sk, "BezelThick")
+
 
 # Screen opening: glass = BoardEnvelopeW (X) x BoardEnvelopeL (Y) at the board centre.
 REV = "ScreenOpeningMaskReveal"
@@ -243,29 +261,32 @@ lp.setExpression("Offset", X("GrilleSlotPitch")[1])
 lp.setExpression("Occurrences", X("GrilleSlotCount")[1])
 finish(lp)
 
-# Front screws: countersunk M2.5 at the tray's post centres (same expressions as K2R-20).
+# Front screws: M2.5 countersunk at the tray's post centres (same expressions as K2R-20).
 PX = "CaseOuterW / 2 - WallThick - BezelPostInset"
 PY = "CaseOuterL / 2 - WallThick - BezelPostInset"
+CORNERS = (("", ""), ("-", ""), ("-", "-"), ("", "-"))
 sk = sketch("BezelScrewSketch", top_dp)
 g0 = None
-for sx, sy in (("", ""), ("-", ""), ("-", "-"), ("", "-")):
+for sx, sy in CORNERS:
     g = circle(sk, f"{sx}({PX})", f"{sy}({PY})", "ScrewDia + BoltHoleClearance", g0)
     g0 = g if g0 is None else g0
 check(sk)
-h = get_or_new("PartDesign::Hole", "BezelScrewHoles")
-h.Profile = sk
-h.Threaded = False
-h.ThreadType = "None"
-h.HoleCutType = "Countersink"
-h.HoleCutCustomValues = True
-h.DepthType = "Dimension"
-h.DrillPoint = "Flat"
-h.Reversed = False
-h.setExpression("Diameter", X("ScrewDia + BoltHoleClearance")[1])
-h.setExpression("Depth", X("BezelThick + CaseCutOverrun")[1])
-h.setExpression("HoleCutDiameter", X("ScrewCsHeadDia + ScrewCsClearance")[1])
-h.setExpression("HoleCutCountersinkAngle", X("ScrewCsAngle")[1])
-last = finish(h)
+extrude("PartDesign::Pocket", "BezelScrewThru", sk, "BezelThick + CaseCutOverrun")
+sk = sketch("BezelCsSketch", top_dp)
+g0 = None
+for sx, sy in CORNERS:
+    g = circle(sk, f"{sx}({PX})", f"{sy}({PY})", "ScrewCsHeadDia + ScrewCsClearance", g0)
+    g0 = g if g0 is None else g0
+check(sk)
+cs = get_or_new("PartDesign::Pocket", "BezelCountersinks")
+cs.Profile = sk
+cs.Type = "Length"
+cs.Reversed = False
+cs.setExpression("Length", X("(ScrewCsHeadDia + ScrewCsClearance - ScrewDia - BoltHoleClearance) / 2"
+                             " / tan(ScrewCsAngle / 2)")[1])
+cs.setExpression("TaperAngle", X("-ScrewCsAngle / 2")[1])
+last = finish(cs)
+
 
 for o in body.Group:
     if o.isDerivedFrom("PartDesign::Feature") or o.isDerivedFrom("PartDesign::Plane") \

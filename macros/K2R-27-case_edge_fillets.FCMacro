@@ -1,0 +1,103 @@
+# K2R-27-case_edge_fillets.FCMacro
+#
+# Outer perimeter fillets (plan step 10 / TopBezel step 6; Bradley 2026-11-04 "add the edge
+# fillets"), Radius = <<Params>>#VarSet.EdgeFillet:
+#   BottomTray: "TrayEdgeFillet" on the outer edge loop of the bottom face (Z 0).
+#   TopBezel:   "BezelEdgeFillet" on the outer edge loop of the top face (Z TrayHeight + BezelThick).
+# The mating faces (tray top, bezel underside) stay sharp so the bezel seats flat.
+#
+# Each fillet is INSERTED early: the tray's right after its plain outline Pad (TrayShell); the
+# bezel's right after BezelPlate (K2R-23 cuts its countersinks with tapered Pockets, because
+# PartDesign::Hole's countersink fails on a filleted plate). A Fillet references edges by name; on the finished body those names shifted
+# when CornerRadius changed (flex test 2026-11-04: BezelEdgeFillet -> ?Edge7/10/50/51, Invalid).
+# A plain pad's edge names stay put, and no later cut touches the outer edges.
+# The edges are still found geometrically every run (planar face at the target Z -> OuterWire ->
+# EdgeN), so re-running repairs a stale reference. Idempotent: a fillet that is not right after
+# its pad (an earlier version of this macro put them last) is removed and re-inserted.
+# Does NOT save.
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+TARGET = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+
+doc = None
+for d in App.listDocuments().values():
+    if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(TARGET):
+        doc = d
+if doc is None:
+    doc = App.openDocument(TARGET)
+if doc.Partial:
+    raise RuntimeError("RFIDCase is only partly loaded (via a link). Open it fully first.")
+vs = App.getDocument("Params").getObject("VarSet")
+if "EdgeFillet" not in vs.PropertiesList:
+    raise RuntimeError("Params has no EdgeFillet. Run K2R-19 first.")
+
+
+def outer_loop_names(shape, z, tol=1e-6):
+    """EdgeN names of the outer wire of the planar face lying at height z."""
+    faces = [f for f in shape.Faces
+             if f.Surface.__class__.__name__ == "Plane"
+             and abs(f.BoundBox.ZMin - z) < tol and abs(f.BoundBox.ZMax - z) < tol]
+    if not faces:
+        raise RuntimeError(f"No planar face at Z {z}")
+    face = max(faces, key=lambda f: f.Area)
+    names = []
+    for e in face.OuterWire.Edges:
+        for i, se in enumerate(shape.Edges):
+            if se.isSame(e):
+                names.append(f"Edge{i + 1}")
+                break
+        else:
+            raise RuntimeError("Outer-loop edge not found in the shape")
+    return names
+
+
+def fillet(body_name, pad_name, fillet_name, z):
+    body = doc.getObject(body_name)
+    pad = doc.getObject(pad_name)
+    if body is None or pad is None:
+        raise RuntimeError(f"{body_name}/{pad_name} missing. Run K2R-20 / K2R-23 first.")
+    f = doc.getObject(fillet_name)
+    if f is not None and f.BaseFeature is not pad:
+        tip_was_f = body.Tip is f
+        nxt = [o for o in body.Group if getattr(o, "BaseFeature", None) is f]
+        for o in nxt:
+            o.BaseFeature = f.BaseFeature
+        if tip_was_f:
+            body.Tip = f.BaseFeature
+        body.removeObject(f)
+        doc.removeObject(f.Name)
+        f = None
+    tip = body.Tip
+    if f is None:
+        f = doc.addObject("PartDesign::Fillet", fillet_name)
+        body.insertObject(f, pad, True)          # after the pad; re-links the next feature
+        if tip is pad:
+            body.Tip = f
+        else:
+            body.Tip = tip
+    doc.recompute()
+    f.Base = (pad, outer_loop_names(pad.Shape, z))
+    f.setExpression("Radius", P + "EdgeFillet")
+    f.Visibility = False
+    doc.recompute()
+    for o in (f, body.Tip):
+        if "Invalid" in o.State or not o.Shape.isValid() or len(o.Shape.Solids) != 1:
+            raise RuntimeError(f"{o.Name} failed after inserting {fillet_name}: {o.State}")
+    body.Tip.Visibility = True
+    return f
+
+
+tf = fillet("BottomTray", "TrayShell", "TrayEdgeFillet", 0.0)
+bf = fillet("TopBezel", "BezelPlate", "BezelEdgeFillet", vs.TrayHeight.Value + vs.BezelThick.Value)
+K2R27_RESULT = {f.Name: dict(edges=len(f.Base[1]), removed=round(f.BaseFeature.Shape.Volume - f.Shape.Volume, 2),
+                             next=[o.Name for o in f.InList if getattr(o, "BaseFeature", None) is f])
+                for f in (tf, bf)}
+App.Console.PrintMessage(f"K2R-27: {K2R27_RESULT} (not saved)\n")

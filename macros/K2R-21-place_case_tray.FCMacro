@@ -10,6 +10,8 @@
 #     exactly 90 deg yaw (Bradley's hand placement had a 0.5 deg tilt; the tray is axis-aligned).
 #   - PowerSwitch: flange underside on the recess floor, axis at (PowerSwitchOffsetX, PosZ).
 #     The nut is set to the switch's placement (see the Joint008 note below).
+#   - Joints tying CaseTray/CaseBezel to anything are deleted (they fight the computed placement).
+#   - Bezel heat-set inserts (Fasteners IUT objects): BezelInsert1..4 seated flush in the post holes.
 #   - Case001 (RoughCase reference envelope) is hidden, not deleted.
 # Does NOT save case_assembly.
 
@@ -87,6 +89,45 @@ nut = adoc.getObject("PowerSwitchNut")
 if nut is not None:
     nut.Placement = sw.Placement
 
+# Case joints: CaseTray/CaseBezel are placed by computation (above), so a joint that ties either
+# to another part only fights it. Creating one moves the case (2026-11-04: Fixed joints
+# Insert <-> CaseTray dragged the tray 157 mm away), and it references the case's face/edge names,
+# which K2R-20/26/28 rebuilds can renumber. Delete them.
+case_links = {"CaseTray", "CaseBezel"}
+dropped = []
+for j in list(adoc.Objects):
+    if not hasattr(j, "JointType"):
+        continue
+    refs = {getattr(j, r)[0].Name for r in ("Reference1", "Reference2")
+            if getattr(j, r, None) and getattr(j, r)[0] is not None}
+    if refs & case_links:
+        dropped.append(j.Name)
+        adoc.removeObject(j.Name)
+
+# Bezel heat-set inserts (Bradley's Fasteners IUT M2.5 x 2.5 inserts): one per corner post,
+# top flush with the post top (tray top = TrayHeight), axis on the post centre. An IUT insert's
+# top is its local Z 0 and it extends to -Z. Roles are kept in a K2RRole property (BezelInsert1..4:
+# +X+Y, -X+Y, -X-Y, +X-Y), not the Label: Fasteners rewrites an insert's Label from its size on every
+# recompute. IUT inserts without a role are taken in name order to fill missing roles.
+pv = {n: getattr(vs, n).Value for n in ("CaseOuterW", "CaseOuterL", "WallThick", "BezelPostInset", "TrayHeight")}
+ipx = pv["CaseOuterW"] / 2 - pv["WallThick"] - pv["BezelPostInset"]
+ipy = pv["CaseOuterL"] / 2 - pv["WallThick"] - pv["BezelPostInset"]
+inserts = sorted([o for o in adoc.Objects if getattr(o, "Type", "") == "IUTHeatInsert"], key=lambda o: o.Name)
+role = lambda o: getattr(o, "K2RRole", "")
+by_role = {role(o): o for o in inserts if role(o)}
+spare = [o for o in inserts if not role(o)]
+placed = []
+for i, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1)), start=1):
+    r = f"BezelInsert{i}"
+    o = by_role.get(r) or (spare.pop(0) if spare else None)
+    if o is None:
+        continue
+    if "K2RRole" not in o.PropertiesList:
+        o.addProperty("App::PropertyString", "K2RRole", "K2R", "Role in the case (set by K2R-21)")
+    o.K2RRole = r
+    o.Placement = App.Placement(V(ox + sx * ipx, oy + sy * ipy, oz + pv["TrayHeight"]), R())
+    placed.append(f"{r}={o.Name}")
+
 case001 = adoc.getObject("Case001")
 if case001 is not None:
     case001.Visibility = False
@@ -95,4 +136,5 @@ adoc.recompute()
 if hasattr(asm, "solve"):
     asm.solve()
 adoc.recompute()
-App.Console.PrintMessage(f"K2R-21: CaseTray at ({ox:.3f}, {oy:.3f}, {oz:.3f}). NOT saved.\n")
+App.Console.PrintMessage(f"K2R-21: CaseTray at ({ox:.3f}, {oy:.3f}, {oz:.3f}); joints dropped {dropped}; "
+                         f"inserts {placed}. NOT saved.\n")
