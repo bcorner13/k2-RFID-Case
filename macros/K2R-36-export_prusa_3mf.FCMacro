@@ -1,0 +1,61 @@
+# K2R-36-export_prusa_3mf.FCMacro
+#
+# Plain 3MF for the Prusa Core One L (Bradley, 2026-11-12: print 3 goes on the new Prusa).
+# K2R-29's 3mf/RFIDCase-export.3mf is built from the Creality Print K2 Plus template (printer,
+# filament and process settings + painted fuzzy skin), which PrusaSlicer can't use. This writes
+# 3mf/RFIDCase-PrusaCoreOneL.3mf: geometry only, both parts side by side, so PrusaSlicer applies its
+# own Core One L profile on import. Settings and any paint are chosen in PrusaSlicer.
+#
+# Input: the STLs K2R-29 just wrote and checked (same print orientation: tray floor down, bezel
+# face down, each centred with Z min 0). Run K2R-29 first. Never edits the model, saves no FCStd.
+# If you save a PrusaSlicer project, save it under a different name (e.g. RFIDCase-Prusa-project.3mf):
+# this macro overwrites RFIDCase-PrusaCoreOneL.3mf every run.
+
+import os
+import FreeCAD as App
+import Mesh
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARTS = ("BottomTray", "TopBezel")
+PLATE_GAP = 10.0   # mm between the parts on the plate
+OUT = os.path.join(PROJECT_DIR, "3mf", "RFIDCase-PrusaCoreOneL.3mf")
+
+meshes = []
+for name in PARTS:
+    path = os.path.join(PROJECT_DIR, "stl", f"RFIDCase-{name}.stl")
+    if not os.path.exists(path):
+        raise RuntimeError(f"{path} missing: run K2R-29 first")
+    m = Mesh.Mesh(path)
+    if not m.isSolid() or m.hasNonManifolds() or m.countComponents() != 1:
+        raise RuntimeError(f"{name}: STL not closed/manifold/one piece")
+    meshes.append((name, m))
+
+total_w = sum(m.BoundBox.XLength for _, m in meshes) + PLATE_GAP * (len(meshes) - 1)
+x = -total_w / 2
+pdoc = App.newDocument("K2R36_Plate", hidden=True)
+objs = []
+for name, m in meshes:
+    mm = m.copy()
+    bb = mm.BoundBox
+    mm.translate(x - bb.XMin, -(bb.YMin + bb.YMax) / 2, -bb.ZMin)
+    x += bb.XLength + PLATE_GAP
+    o = pdoc.addObject("Mesh::Feature", f"RFIDCase_{name}")
+    o.Mesh = mm
+    objs.append(o)
+pdoc.recompute()
+Mesh.export(objs, OUT)
+App.closeDocument(pdoc.Name)
+
+back = Mesh.Mesh(OUT)
+expected = sum(m.CountFacets for _, m in meshes)
+bb = back.BoundBox
+K2R36_RESULT = dict(file=os.path.relpath(OUT, PROJECT_DIR), facets=back.CountFacets,
+                    expected_facets=expected,
+                    plate_size=[round(bb.XLength, 2), round(bb.YLength, 2), round(bb.ZLength, 2)])
+if back.CountFacets != expected:
+    raise RuntimeError(f"3MF check failed: {K2R36_RESULT}")
+App.Console.PrintMessage(f"K2R-36: {K2R36_RESULT}\n")
