@@ -19,8 +19,8 @@ import os
 import FreeCAD as App
 
 ANTENNA_WALL_OLD, ANTENNA_WALL_NEW = 1.2, 0.4
-USB_PLUG_W = None   # mm, data-cable overmold width  (calipers)
-USB_PLUG_H = None   # mm, data-cable overmold height (calipers)
+USB_PLUG_W = 11.4   # mm: hole 12.4 (Bradley 2026-11-13) - 2 x PortCutoutClearance
+USB_PLUG_H = 5.5    # mm: hole 6.5 (Bradley 2026-11-13) - 2 x PortCutoutClearance
 
 try:
     PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -58,8 +58,8 @@ for name, val in (("UsbCPlugW", USB_PLUG_W), ("UsbCPlugH", USB_PLUG_H)):
         log.append(f"{name} {getattr(vs, name).Value} -> {val}")
         setattr(vs, name, val)
 if USB_PLUG_W is not None or USB_PLUG_H is not None:
-    vs.setDocumentationOfProperty("UsbCPlugW", "USB-C data-cable overmold width (calipers, 2026-11-09).")
-    vs.setDocumentationOfProperty("UsbCPlugH", "USB-C data-cable overmold height (calipers, 2026-11-09).")
+    vs.setDocumentationOfProperty("UsbCPlugW", "USB-C plug width at the opening. Derived from the hole Bradley asked for (12.4, 2026-11-13) - 2 x PortCutoutClearance; his overmold reading was 12.7.")
+    vs.setDocumentationOfProperty("UsbCPlugH", "USB-C plug height at the opening. Derived from the hole Bradley asked for (6.5, 2026-11-13) - 2 x PortCutoutClearance.")
 
 pdoc.recompute()
 cdoc = open_doc(CASE_PATH)
