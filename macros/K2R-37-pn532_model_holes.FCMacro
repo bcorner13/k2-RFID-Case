@@ -1,0 +1,135 @@
+# K2R-37-pn532_model_holes.FCMacro
+#
+# Bradley's detailed PN532 model (App::Part "PN532_class_NFC_RFID_reader_module__13_56_MHz" in
+# Pn532.FCStd, added 2026-11-12) has a plain rectangular PCB with no mounting holes, and its I2C
+# header solder joints hang 1 mm below the board. On the real board the joints are trimmed flush
+# and it sits flat (Bradley, 2026-11-12). This macro, inside that App::Part:
+#   1. cuts the two mounting holes where the case's PN532 pegs are (Bradley: "instead of holes put
+#      the little posts we did"): Ø Pn532HoleDia at (±(Pn532BoardL/2 - Pn532HoleInset),
+#      ∓(Pn532BoardW/2 - Pn532HoleInset)) in the board frame, the same diagonal as the tray's
+#      Pn532PinSketch (K2R-20/33). The imported board (shells, wrong holes) is hidden and replaced
+#      by Pn532ModelPcbBlank (Params box) -> Pn532ModelPcbCut1 -> Pn532ModelPcb.
+#   2. hides the four Joint_I2C_header_joint_N: they sit entirely below the PCB (Z -1 .. 0), so
+#      "trimmed flush" leaves nothing of them.
+#   The board outline is the filler's Pn532Outline sketch (rounded, Pn532CornerRadius), extruded
+#   Pn532PcbT, so it matches the tray recess.
+# Everything binds to <<Params>>#VarSet. The imported part geometry itself is not edited.
+# Idempotent (reuses its objects). Does NOT save Pn532. Afterwards re-run K2R-21 (placement is
+# unchanged, but it re-seats the link).
+
+import os
+import FreeCAD as App
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PN_PATH = os.path.join(PROJECT_DIR, "Pn532.FCStd")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+PART_NAME = "PN532_class_NFC_RFID_reader_module__13_56_MHz"
+V = "<<Params>>#VarSet."
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if "Params" in (d.Name, d.Label) and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+open_doc(PARAMS_PATH)
+doc = open_doc(PN_PATH)
+if doc.Partial:  # partly loaded via case_assembly's link: save() would silently do nothing
+    doc = App.openDocument(PN_PATH)
+part = doc.getObject(PART_NAME)
+if part is None:
+    raise RuntimeError(f"{PART_NAME} not found in Pn532")
+
+
+def get(name, typ):
+    o = doc.getObject(name)
+    if o is None:
+        o = doc.addObject(typ, name)
+    if o not in part.Group:
+        part.addObject(o)
+    return o
+
+
+# 1. holes ------------------------------------------------------------------------------------
+holes = []
+for i, (sx, sy) in enumerate(((1, -1), (-1, 1)), start=1):
+    h = get(f"Pn532ModelHole{i}", "Part::Cylinder")
+    h.Label = f"Pn532ModelHole{i}"
+    h.setExpression("Radius", f"{V}Pn532HoleDia / 2")
+    h.setExpression("Height", f"3 * {V}Pn532PcbT")
+    h.setExpression(".Placement.Base.x", f"{sx} * ({V}Pn532BoardL / 2 - {V}Pn532HoleInset)")
+    h.setExpression(".Placement.Base.y", f"{sy} * ({V}Pn532BoardW / 2 - {V}Pn532HoleInset)")
+    h.setExpression(".Placement.Base.z", f"-{V}Pn532PcbT")
+    holes.append(h)
+
+# The imported board (App::Part "PCB", label PCB013) is 13 loose shells, not a solid: an outer
+# shell plus inward hole shells (8 x Ø1 header holes at Y -18.4, 2 x Ø3 mounting holes at
+# (±18.35, +17.2), i.e. both on one edge ~3 mm from the corners: the generic placement print 1
+# disproved). A shell can't be cut cleanly, so it's replaced by a Params board and hidden.
+pcb = doc.getObject("PCB")
+if pcb is None or pcb.TypeId != "App::Part":
+    raise RuntimeError("Imported board App::Part 'PCB' (label PCB013) not found in Pn532")
+# Outline = the filler's Pn532Outline sketch (rounded rectangle, DoF 0, bound to Pn532BoardL/W and
+# Pn532CornerRadius), extruded Pn532PcbT. Same outline as the tray recess, so the corners match
+# (a square box overlapped the recess's rounded corners; the real board sat flat in print 2).
+old = doc.getObject("Pn532ModelPcbBlank")
+if old is not None and old.TypeId != "Part::Extrusion":  # earlier square-box version of this macro
+    for o in list(old.InList):
+        if o.TypeId == "Part::Cut" and o.Base == old:
+            o.Base = None
+    doc.removeObject(old.Name)
+outline = doc.getObject("Pn532Outline")
+if outline is None:
+    raise RuntimeError("Pn532Outline sketch (filler Body) not found")
+blank = get("Pn532ModelPcbBlank", "Part::Extrusion")
+blank.Base = outline
+blank.DirMode = "Custom"
+blank.Dir = App.Vector(0, 0, 1)
+blank.Solid = True
+blank.setExpression("LengthFwd", f"{V}Pn532PcbT")
+cut1 = get("Pn532ModelPcbCut1", "Part::Cut")
+cut1.Base, cut1.Tool = blank, holes[0]
+cut2 = get("Pn532ModelPcb", "Part::Cut")
+cut2.Base, cut2.Tool = cut1, holes[1]
+cut2.Label = "PCB (holes at case pegs)"
+
+# 2. flush solder joints ----------------------------------------------------------------------
+# The modelled joints lie entirely below the PCB (Z -1 .. 0), so trimmed flush nothing is left:
+# hide them. (An earlier version of this macro cut them; those objects are removed.)
+for n in range(1, 5):
+    o = doc.getObject(f"Pn532ModelJointFlush{n}")
+    if o is not None:
+        doc.removeObject(o.Name)
+if doc.getObject("Pn532ModelBelowBoard") is not None:
+    doc.removeObject("Pn532ModelBelowBoard")
+joints = [o for o in doc.Objects if o.Label.startswith("Joint_I2C_header_joint_") and o.TypeId == "Part::Feature"]
+trimmed = []
+
+doc.recompute()
+for o in holes + [pcb, blank, cut1] + joints:
+    if o.ViewObject:
+        o.ViewObject.Visibility = False
+    else:
+        o.Visibility = False
+cut2.Visibility = True
+doc.recompute()
+
+bad = [o.Name for o in [blank, cut1, cut2] if not o.isValid()]
+bb = cut2.Shape.BoundBox
+K2R37_RESULT = dict(pcb_volume_blank=round(blank.Shape.Volume, 2), pcb_volume_after=round(cut2.Shape.Volume, 2),
+                    pcb_holes=[(round(e.Curve.Center.x, 2), round(e.Curve.Center.y, 2), round(e.Curve.Radius * 2, 2))
+                               for e in cut2.Shape.Edges if e.Curve.TypeId == "Part::GeomCircle"
+                               and e.isClosed() and abs(e.Vertexes[0].Z) < 1e-6],
+                    joints_hidden=len(joints), invalid=bad)
+if bad:
+    raise RuntimeError(f"K2R-37: invalid objects {bad}")
+App.Console.PrintMessage(f"K2R-37: {K2R37_RESULT}\n")

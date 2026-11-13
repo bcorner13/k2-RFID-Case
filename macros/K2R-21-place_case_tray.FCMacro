@@ -6,6 +6,7 @@
 #   - CaseTray + CaseBezel (TopBezel, once K2R-23 has built it): RFIDCase origin = board centre - (BoardPosX, BoardPosY); Z so that the case's
 #     BoardBackZ meets the board's back face. No rotation (same axes as the assembly).
 #   - Pn532: antenna face on the recess floor (Z = AntennaWallThick), XY from Pn532Offset*.
+#     The detailed PN532 model link (2026-11-12) gets the same placement.
 #   - Battery001: cell bottom on the floor top (FloorThick), XY from BatteryOffset*, squared up to
 #     exactly 90 deg yaw (Bradley's hand placement had a 0.5 deg tilt; the tray is axis-aligned).
 #   - PowerSwitch: flange underside on the recess floor, axis at (PowerSwitchOffsetX, PosZ).
@@ -81,6 +82,16 @@ def board_rel(dx, dy):
 pn = adoc.getObject("Pn532")
 x, y = board_rel(p["Pn532OffsetX"], p["Pn532OffsetY"])
 pn.Placement = App.Placement(V(x, y, oz + p["AntennaWallThick"]), R())
+# Detailed PN532 model (Bradley, 2026-11-12): App::Part "PN532_class_NFC_RFID_reader_module__13_56_MHz"
+# in Pn532.FCStd, linked into the assembly. Same local frame as the filler Body (outline centred,
+# PCB underside at Z 0), so it takes the filler's placement. Found by link target, not Label.
+# Its outline/thickness match the filler; it has NO mounting holes or corner radii, so the tray's
+# pegs (Pn532HoleInset, from print 1) still come from Params, not from this model.
+for o in adoc.Objects:
+    tgt = getattr(o, "LinkedObject", None)
+    if (o.TypeId == "App::Link" and tgt is not None and tgt.Document.Name == "Pn532"
+            and tgt.Name == "PN532_class_NFC_RFID_reader_module__13_56_MHz"):
+        o.Placement = App.Placement(pn.Placement)
 
 bat = adoc.getObject("Battery001")
 x, y = board_rel(p["BatteryOffsetX"], p["BatteryOffsetY"])
