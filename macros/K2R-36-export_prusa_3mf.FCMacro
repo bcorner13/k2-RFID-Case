@@ -8,10 +8,16 @@
 #
 # Input: the STLs K2R-29 just wrote and checked (same print orientation: tray floor down, bezel
 # face down, each centred with Z min 0). Run K2R-29 first. Never edits the model, saves no FCStd.
-# If you save a PrusaSlicer project, save it under a different name (e.g. RFIDCase-Prusa-project.3mf):
-# this macro overwrites RFIDCase-PrusaCoreOneL.3mf every run.
+# Save PrusaSlicer projects as 3mf/RFIDCase-Prusa-project.3mf (Bradley's painted fuzzy-skin project,
+# 2026-11-12). Guard: if RFIDCase-PrusaCoreOneL.3mf is a PrusaSlicer save (it contains
+# Metadata/Slic3r_PE.config; this macro's plain export never does), it is only overwritten when a
+# byte-identical copy already exists as RFIDCase-Prusa-project.3mf. Otherwise the macro stops and
+# writes nothing, so a slicer save is never lost (2026-11-12: Bradley's paint was saved over the
+# plain export and the next run would have erased it).
 
 import os
+import hashlib
+import zipfile
 import FreeCAD as App
 import Mesh
 
@@ -23,6 +29,28 @@ except NameError:  # MCP run_macro execs the source without __file__
 PARTS = ("BottomTray", "TopBezel")
 PLATE_GAP = 10.0   # mm between the parts on the plate
 OUT = os.path.join(PROJECT_DIR, "3mf", "RFIDCase-PrusaCoreOneL.3mf")
+PROJECT_SAVE = os.path.join(PROJECT_DIR, "3mf", "RFIDCase-Prusa-project.3mf")
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def is_slicer_save(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            return "Metadata/Slic3r_PE.config" in z.namelist()
+    except zipfile.BadZipFile:
+        return False
+
+
+if os.path.exists(OUT) and is_slicer_save(OUT):
+    if not (os.path.exists(PROJECT_SAVE) and sha(PROJECT_SAVE) == sha(OUT)):
+        raise RuntimeError(
+            f"{os.path.relpath(OUT, PROJECT_DIR)} is a PrusaSlicer save with no identical copy at "
+            f"{os.path.relpath(PROJECT_SAVE, PROJECT_DIR)}. Nothing written. Keep the save under its own "
+            "name (Finder or PrusaSlicer Save As), then re-run.")
 
 meshes = []
 for name in PARTS:
