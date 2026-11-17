@@ -1,0 +1,62 @@
+# K2R-39-pn532_corner_radius.FCMacro
+#
+# Fix after print 3 (Bradley, 2026-11-17): "the RFID slot the radius on the corners ... is too wide."
+#   Pn532CornerRadius was a presumption (5.0, K2R-03). Photos images/IMG_0917.jpeg and IMG_0918.JPG
+#   show the real Elechouse PN532 V3 corner is nearly square, ~R1 (estimated from the photo, scaled
+#   by the Ø3 hole, NOT a caliper reading). With R5.3 in the recess the board corner hit the wall by
+#   ~1.4 mm on the diagonal. 1.0 -> recess R1.3 (+ Pn532PocketClearance); a board corner as small as
+#   R0.5 still clears.
+#
+# The one Param drives the tray recess (K2R-20), the Pn532 filler outline (K2R-04) and K2R-37's PCB.
+# Only replaces the old default (a later hand edit is kept). Idempotent.
+# Touches every <<Params>>-bound object in RFIDCase and Pn532 (a Params change does not mark other
+# docs' features touched) and recomputes. Saves NOTHING.
+# Afterwards: re-run K2R-34 (bezel decor edges), K2R-29 (STLs).
+
+import os
+import FreeCAD as App
+
+OLD, NEW = 5.0, 1.0
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+DEPENDENTS = [os.path.join(PROJECT_DIR, n) for n in ("RFIDCase.FCStd", "Pn532.FCStd")]
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            if getattr(d, "Partial", False):
+                return App.openDocument(path)  # partial (link-loaded) docs can't be edited/saved
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if "Params" in (d.Name, d.Label) and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+log = []
+
+if abs(vs.Pn532CornerRadius.Value - OLD) < 1e-9:
+    vs.Pn532CornerRadius = NEW
+    log.append(f"Pn532CornerRadius {OLD} -> {NEW}")
+vs.setDocumentationOfProperty("Pn532CornerRadius", "PN532 board corner radius. Was a 5.0 presumption; "
+                              "print 3 photos show ~R1 (Bradley, 2026-11-17; photo estimate, not calipers).")
+pdoc.recompute()
+
+for path in DEPENDENTS:
+    d = open_doc(path)
+    for o in d.Objects:
+        if any("<<Params>>" in e for _, e in o.ExpressionEngine):
+            o.touch()
+    d.recompute()
+    bad = [o.Name for o in d.Objects if hasattr(o, "isValid") and not o.isValid()]
+    print(f"K2R-39: {d.Name} invalid objects:", bad or "none")
+
+print("K2R-39:", "; ".join(log) or "no changes (already applied)")

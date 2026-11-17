@@ -1,0 +1,88 @@
+# K2R-40-print3_ports.FCMacro
+#
+# Port fixes after print 3 (Bradley, 2026-11-17; photos images/IMG_0924.jpeg (USB), IMG_0921.jpeg (SD)):
+#   1. USB-C: "move the hole up" so it is centred on the receptacle. The photo shows the receptacle
+#      ~0.6 mm above the hole centre (PHOTO ESTIMATE, scaled by the 12.4 mm hole). New Param
+#      UsbCOpeningZOffset (hole only: the Reset/Boot pin holes stay on PortZ + ButtonZOffset).
+#   2. USB-C: "enlarge 0.15 mm" (total): PortCutoutClearance 0.5 -> 0.575 per side -> 12.55 x 6.65.
+#   3. microSD: slot 18 -> 13 long; height (SdSlotH) unchanged. Bradley measured 2.8 mm empty on the
+#      right and 3.2 on the left -> card ~12 mm. Keep SdCutoutClearance (0.5) at each end:
+#      SdSlotFromTop0 16 -> 18.3, SdSlotFromTop1 33 -> 30.3. "Right" taken as the end nearer the
+#      glass's landscape top edge (+X); that puts the card centre 24.3 from the top edge vs the
+#      .brd's 24.0. If it's the other way round the slot is 0.4 off-centre (0.1 / 0.9 clearance).
+#
+# Only replaces values still at their old defaults (a later hand edit is kept). Idempotent.
+# Rebinds UsbCOpeningSketch's PortZ constraint (K2R-26 source updated to match).
+# Touches every <<Params>>-bound object in RFIDCase and recomputes. Saves NOTHING.
+# Afterwards: check invalid objects; re-run K2R-27 / K2R-34 if fillets lost edges; K2R-29 (STLs).
+
+import os
+import FreeCAD as App
+
+P = "<<Params>>#VarSet."
+CHANGES = [  # name, old, new, doc
+    ("PortCutoutClearance", 0.5, 0.575,
+     "Clearance: USB-C plug overmold <-> its opening, per side. 0.5 -> 0.575 (hole +0.15 total, Bradley 2026-11-17)."),
+    ("SdSlotFromTop0", 16.0, 18.3,
+     "Glass's landscape TOP edge (+X) -> near end of the card. Was 16 (slot calipers); 18.3 after print 3 "
+     "(Bradley 2026-11-17: 2.8 mm empty on that end, minus SdCutoutClearance)."),
+    ("SdSlotFromTop1", 33.0, 30.3,
+     "Glass's landscape TOP edge (+X) -> far end of the card. Was 33 (slot calipers); 30.3 after print 3 "
+     "(Bradley 2026-11-17: 3.2 mm empty on that end, minus SdCutoutClearance)."),
+]
+USB_Z_OFFSET = 0.6
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            if getattr(d, "Partial", False):
+                return App.openDocument(path)
+            return d
+    return App.openDocument(path)
+
+
+for d in App.listDocuments().values():
+    if "Params" in (d.Name, d.Label) and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+log = []
+
+for name, old, new, doc in CHANGES:
+    if abs(getattr(vs, name).Value - old) < 1e-9:
+        setattr(vs, name, new)
+        log.append(f"{name} {old} -> {new}")
+    vs.setDocumentationOfProperty(name, doc)
+
+if "UsbCOpeningZOffset" not in vs.PropertiesList:
+    vs.addProperty("App::PropertyDistance", "UsbCOpeningZOffset", "Ports",
+                   "USB-C opening centre above PortZ (receptacle centre as modelled). Print 3 photo showed the "
+                   "receptacle ~0.6 above the hole centre (PHOTO ESTIMATE, Bradley 2026-11-17).")
+    vs.UsbCOpeningZOffset = USB_Z_OFFSET
+    log.append(f"UsbCOpeningZOffset added = {USB_Z_OFFSET}")
+pdoc.recompute()
+
+cdoc = open_doc(CASE_PATH)
+sk = cdoc.getObject("UsbCOpeningSketch")
+want = P + "PortZ + " + P + "UsbCOpeningZOffset"
+for path, expr in sk.ExpressionEngine:
+    if expr.strip() == P + "PortZ":
+        sk.setExpression(path, want)
+        log.append(f"UsbCOpeningSketch.{path} -> PortZ + UsbCOpeningZOffset")
+for o in cdoc.Objects:
+    if any("<<Params>>" in e for _, e in o.ExpressionEngine):
+        o.touch()
+cdoc.recompute()
+
+bad = [o.Name for o in cdoc.Objects if hasattr(o, "isValid") and not o.isValid()]
+print("K2R-40:", "; ".join(log) or "no changes (already applied)")
+print("K2R-40: RFIDCase invalid objects:", bad or "none")

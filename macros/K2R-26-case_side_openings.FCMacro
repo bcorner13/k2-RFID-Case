@@ -214,7 +214,7 @@ SD_TAPER = "-SdSlotChamferAngle"   # negative: a positive Pocket taper widened t
 bot_dp = datum("BottomWallPlane", YZ, "-CaseOuterW / 2")
 sk = sketch("UsbCOpeningSketch", bot_dp)
 rrect(sk, "UsbCPlugW + 2 * PortCutoutClearance", "UsbCPlugH + 2 * PortCutoutClearance",
-      "UsbCOpeningRadius", "BoardPosY + UsbUartPosY", "PortZ")
+      "UsbCOpeningRadius", "BoardPosY + UsbUartPosY", "PortZ + UsbCOpeningZOffset")  # offset: K2R-40
 check(sk)
 pocket("UsbCOpening", sk, CUT, True)
 
