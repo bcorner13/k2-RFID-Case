@@ -66,7 +66,6 @@ The legacy files also predate the standards. Everything modelled in Feb 2026 is 
 | `ExternalCase.FCStd` | Legacy enclosure attempt (Feb 2026), sized to the Waveshare board | own Spreadsheet | ❌ superseded hardware + 48 audit issues + 3 DAG risks; form-factor reference only |
 | `Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd` | Standoff part used by the assembly | — | ⚠️ 8 issues; vendor-style part, reference only |
 | `Hex-Standoff-M3-15mm-Male-Female.fcstd` | Alternate standoff (unused by assembly) | — | ⚠️ 12 issues; reference only |
-| `cube_test.FCStd` / `.3mf` | **Unrelated**: a "byLisaC / UniqueCreations" vase test. A copy also lives in `SupportGenerator/test_1/` | — | ⚠️ 25 issues; **not committed**, pending Bradley's decision to remove |
 
 **Notes:**
 - **Do not rename or move the A2plus source FCStd** `Hex-Standoff-M3-8mm-Male-Female.fcstd.FCStd` (its other source, `K2-RFID-Case-v0.0.FCStd`, was deleted on 2026-11-03). The assembly references them by relative path; the awkward double extension is load-bearing. If renaming is ever needed, use FreeCAD Save-As and re-point the A2plus `sourceFile`.
@@ -85,7 +84,7 @@ python3 scripts/audit_parametric.py
 
 The script is authoritative. If it reports violations, fix them via a `macros/*.FCMacro` change before saving or committing — never by direct coordinate edits or FCStd XML surgery.
 
-**Baseline 2026-10-30: 93 issues, all in legacy reference files** (ExternalCase 48, Hex-Standoff-15mm 12, Hex-Standoff-8mm 8, cube_test 25). These are known debt, not regressions. **Added 2026-11-03 (Bradley): `RoughCase.FCStd`, 4 issues** (Sketch partly constrained, Pad 30 / Fillet 10 unbound, Pocket sketch partly constrained). It's a reference-only envelope, and the real case is the `RFIDCase.FCStd` rebuild. Treat a *new* issue in any file, or any issue in `RFIDCase.FCStd`/`Params.FCStd`, as a failure. No other exemptions.
+**Baseline 2026-10-30: 93 issues, all in legacy reference files** (ExternalCase 48, Hex-Standoff-15mm 12, Hex-Standoff-8mm 8, cube_test 25). These are known debt, not regressions. **2026-11-22: `cube_test` (an unrelated vase test, never committed) was removed at Bradley's request, so the expected total is now 72** (ExternalCase 48 + Hex-15mm 12 + Hex-8mm 8 + RoughCase 4). **Added 2026-11-03 (Bradley): `RoughCase.FCStd`, 4 issues** (Sketch partly constrained, Pad 30 / Fillet 10 unbound, Pocket sketch partly constrained). It's a reference-only envelope, and the real case is the `RFIDCase.FCStd` rebuild. Treat a *new* issue in any file, or any issue in `RFIDCase.FCStd`/`Params.FCStd`, as a failure. No other exemptions.
 
 The audit skips `RoughCase_backup.FCStd` (Bradley's untracked manual backup, gitignored) by exact name, via `UNTRACKED_BACKUPS` in `scripts/audit_parametric.py`. Keep that set in sync with `.gitignore`.
 
