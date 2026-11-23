@@ -1,0 +1,178 @@
+# K2R-41-pn532_socket_pocket.FCMacro
+#
+# PN532 did not sit flat (Bradley, 2026-11-22): the solder joints of the 4-pin I2C connector
+# (GND/VCC/TXD/RXD, white JST on the component side) stand 1.34 mm proud of the board's underside.
+# Photo with Bradley's caliper callouts: ~/Downloads/IMG_0979.jpeg (not copied into images/).
+#   - joint row runs parallel to the connector ("ELECHOUSE") edge, 7.3 from it
+#   - row starts 15.4 from the edge that holds the mounting hole ("NFC MODULE V3" edge)
+#   - row is 8.4 long (GND -> RXD)
+#   - connector points at the USB-C wall (-X) -> connector edge = recess -X edge, the hole corner is
+#     the (-X, +Y) peg, so the "NFC MODULE" edge is the recess +Y edge. Row runs along Y.
+#
+# The 0.4 antenna wall can't hold a 1.34 pocket, so (Bradley's choice, 2026-11-22, after the manual's
+# 5-7 cm read range) the floor under the PN532 gets thicker and only the joints get a pocket:
+#   AntennaWallThick becomes DERIVED = Pn532SocketFloorThick + Pn532SocketProtrusion
+#                                      + Pn532SocketDepthClearance  (0.4 + 1.34 + 0.2 = 1.94)
+#   Pocket Pn532SocketPocket from Pn532FloorPlane, Pn532SocketProtrusion + Pn532SocketDepthClearance
+#   deep, leaving Pn532SocketFloorThick (0.4) of plastic under the joints.
+# Pn532Recess (FloorThick - AntennaWallThick), Pn532FloorPlane, the pegs and the case_assembly PN532
+# seat (K2R-21) all follow AntennaWallThick already.
+#
+# Appended at the END of BottomTray: re-run after K2R-20 / K2R-26 rebuilds. Idempotent.
+# Saves NOTHING. Afterwards: re-run K2R-21 (assembly seat) and K2R-29 / K2R-36 (exports).
+
+import os
+import re
+import importlib
+import sys
+import FreeCAD as App
+import Part
+import Sketcher
+
+try:
+    PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+except NameError:  # MCP run_macro execs the source without __file__
+    PROJECT_DIR = os.path.expanduser(
+        "~/Documents/3dPrinting/Commercial License/k2-RFID-Case")
+PARAMS_PATH = os.path.join(PROJECT_DIR, "Params.FCStd")
+CASE_PATH = os.path.join(PROJECT_DIR, "RFIDCase.FCStd")
+P = "<<Params>>#VarSet."
+
+sys.path.insert(0, os.path.join(PROJECT_DIR, "scripts"))
+import test_env_guard
+importlib.reload(test_env_guard)
+print(test_env_guard.require_laptop(need_freecad=True))
+
+L = "App::PropertyLength"
+NEW = [  # name, default, doc
+    ("Pn532SocketInset", 7.3, "PN532 I2C connector solder-joint row centreline <-> connector (ELECHOUSE) "
+                              "board edge. Calipers (Bradley, 2026-11-22)."),
+    ("Pn532SocketFromEdge", 15.4, "Mounting-hole board edge (NFC MODULE V3 text) -> start of the joint row "
+                                  "(GND). Calipers (Bradley, 2026-11-22)."),
+    ("Pn532SocketRowL", 8.4, "Joint row length GND -> RXD. Calipers (Bradley, 2026-11-22)."),
+    ("Pn532SocketRowW", 2.0, "Joint row width across the pins. ESTIMATE (not measured, 2026-11-22)."),
+    ("Pn532SocketProtrusion", 1.34, "Connector solder joints, height below the PN532 PCB underside. "
+                                    "Calipers (Bradley, 2026-11-22)."),
+    ("Pn532SocketClearance", 0.5, "Clearance: joint row <-> its floor pocket, per side in plan. Generous: "
+                                  "unsure whether 15.4 was to the GND joint's edge or centre."),
+    ("Pn532SocketDepthClearance", 0.2, "Clearance: joint tips <-> pocket bottom."),
+    ("Pn532SocketFloorThick", 0.4, "Plastic left under the joint pocket (2 layers at 0.2)."),
+]
+ANTENNA_EXPR = "Pn532SocketFloorThick + Pn532SocketProtrusion + Pn532SocketDepthClearance"
+
+# --- Params ---------------------------------------------------------------------------------------
+for d in App.listDocuments().values():
+    if d.Name == "Params" and os.path.realpath(d.FileName) != os.path.realpath(PARAMS_PATH):
+        raise RuntimeError(f"Another Params document is open ({d.FileName}). Close it first.")
+
+
+def open_doc(path):
+    for d in App.listDocuments().values():
+        if d.FileName and os.path.realpath(d.FileName) == os.path.realpath(path):
+            return App.openDocument(path) if getattr(d, "Partial", False) else d
+    return App.openDocument(path)
+
+
+pdoc = open_doc(PARAMS_PATH)
+vs = pdoc.getObject("VarSet")
+log = []
+for name, default, docstr in NEW:
+    if name not in vs.PropertiesList:
+        vs.addProperty(L, name, "RFID", docstr)
+        setattr(vs, name, default)
+        log.append(f"{name} = {default}")
+    vs.setDocumentationOfProperty(name, docstr)
+if dict(vs.ExpressionEngine).get("AntennaWallThick") != ANTENNA_EXPR:
+    old = vs.AntennaWallThick.Value
+    vs.setExpression("AntennaWallThick", ANTENNA_EXPR)
+    log.append(f"AntennaWallThick {old} -> derived ({ANTENNA_EXPR})")
+vs.setDocumentationOfProperty(
+    "AntennaWallThick", "Derived (K2R-41): case back under the PN532 = plastic under the connector-joint "
+    "pocket + joint protrusion + depth clearance. Was 0.4 (K2R-35); thickened so the joints get a pocket "
+    "instead of tilting the board (Bradley 2026-11-22; manual read range 5-7 cm).")
+pdoc.recompute()
+
+NAMES = set(vs.PropertiesList)
+VALS = {n: getattr(vs, n).Value for n in NAMES if hasattr(getattr(vs, n), "Value")}
+
+
+def X(s):
+    expr = re.sub(r"\b([A-Z][A-Za-z0-9]*)\b",
+                  lambda m: P + m.group(1) if m.group(1) in NAMES else m.group(1), s)
+    return float(eval(s, {"__builtins__": {}}, VALS)), expr
+
+
+# --- RFIDCase -------------------------------------------------------------------------------------
+doc = open_doc(CASE_PATH)
+body = doc.getObject("BottomTray")
+pn_dp = doc.getObject("Pn532FloorPlane")
+if pn_dp is None:
+    raise RuntimeError("No Pn532FloorPlane. Run K2R-20 first.")
+for o in doc.Objects:
+    if any("<<Params>>" in e for _, e in o.ExpressionEngine):
+        o.touch()
+doc.recompute()
+
+V = App.Vector
+
+
+def get_or_new(type_id, name):
+    o = doc.getObject(name)
+    return o if o is not None else body.newObject(type_id, name)
+
+
+def con(sk, c, s):
+    val, expr = X(s)
+    i = sk.addConstraint(c)
+    sk.setExpression(f"Constraints[{i}]", expr)
+
+
+sk = get_or_new("Sketcher::SketchObject", "Pn532SocketSketch")
+sk.AttachmentSupport = [(pn_dp, "")]
+sk.MapMode = "FlatFace"
+for path, _ in list(sk.ExpressionEngine):
+    sk.setExpression(path, None)
+sk.deleteAllGeometry()
+
+PNX, PNY = "BoardPosX + Pn532OffsetX", "BoardPosY + Pn532OffsetY"
+RX = f"{PNX} - Pn532BoardL / 2 + Pn532SocketInset"           # row centreline (connector edge = -X)
+TOPY = f"{PNY} + Pn532BoardW / 2 - Pn532SocketFromEdge"       # GND end (hole edge = +Y)
+x0 = f"{RX} - Pn532SocketRowW / 2 - Pn532SocketClearance"
+x1 = f"{RX} + Pn532SocketRowW / 2 + Pn532SocketClearance"
+y0 = f"{TOPY} - Pn532SocketRowL - Pn532SocketClearance"
+y1 = f"{TOPY} + Pn532SocketClearance"
+a, b, c, d = (X(s)[0] for s in (x0, y0, x1, y1))
+pts = [V(a, b, 0), V(c, b, 0), V(c, d, 0), V(a, d, 0)]
+for i in range(4):
+    sk.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 4]), False)
+for i in range(4):
+    sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 4, 1))
+sk.addConstraint(Sketcher.Constraint("Horizontal", 0))
+sk.addConstraint(Sketcher.Constraint("Horizontal", 2))
+sk.addConstraint(Sketcher.Constraint("Vertical", 1))
+sk.addConstraint(Sketcher.Constraint("Vertical", 3))
+con(sk, Sketcher.Constraint("DistanceX", -1, 1, 0, 1, a), x0)
+con(sk, Sketcher.Constraint("DistanceY", -1, 1, 0, 1, b), y0)
+con(sk, Sketcher.Constraint("DistanceX", -1, 1, 1, 2, c), x1)
+con(sk, Sketcher.Constraint("DistanceY", -1, 1, 1, 2, d), y1)
+doc.recompute()
+sk.solve()  # success code only
+if (sk.DoF != 0 or not sk.FullyConstrained or sk.RedundantConstraints
+        or sk.ConflictingConstraints or sk.MalformedConstraints):
+    raise RuntimeError(f"Pn532SocketSketch DoF={sk.DoF} red={sk.RedundantConstraints} "
+                       f"conf={sk.ConflictingConstraints} mal={sk.MalformedConstraints}")
+
+pk = get_or_new("PartDesign::Pocket", "Pn532SocketPocket")
+pk.Profile = sk
+pk.Type = "Length"
+pk.Reversed = False
+pk.setExpression("Length", X("Pn532SocketProtrusion + Pn532SocketDepthClearance")[1])
+body.Tip = pk
+doc.recompute()
+if "Invalid" in pk.State or not pk.Shape.isValid():
+    raise RuntimeError(f"Pn532SocketPocket failed: {pk.State}")
+
+bad = [o.Name for o in doc.Objects if hasattr(o, "isValid") and not o.isValid()]
+print("K2R-41:", "; ".join(log) or "Params already applied")
+print(f"K2R-41: pocket x {a:.2f}..{c:.2f}, y {b:.2f}..{d:.2f}, AntennaWallThick {vs.AntennaWallThick}")
+print("K2R-41: RFIDCase invalid objects:", bad or "none")
